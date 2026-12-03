@@ -1,0 +1,3435 @@
+{
+  "knowledgeGraph_base": [
+    {
+      "index": 1,
+      "algorithm_name": "Property Graph Data Model",
+      "category": "Graph Data Modeling",
+      "eli5": "A way of storing facts where every thing is a bubble (node) and every connection is a labeled arrow (relationship) that can itself carry details.",
+      "purpose": "Represent connected knowledge with nodes carrying labels and properties, and typed directed relationships carrying their own properties, so that traversals stay constant-time regardless of graph size.",
+      "input_dataset": "Any connected domain: entities (people, documents, concepts) and links between them.",
+      "usecase_scenarios": [
+        "Storing relationships as first-class data instead of join tables",
+        "Modeling domains where queries follow connections (authorship, replacement, citation)",
+        "Attaching details such as confidence scores or source references directly to links"
+      ],
+      "outcome": "A graph where a hop along a relationship costs roughly the same whether the graph holds a thousand nodes or a hundred million.",
+      "benchmark_metrics": [
+        "Database hits per query (via PROFILE)",
+        "Query latency versus multi-join SQL equivalents"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Neo4j 5.26",
+          "Cypher pattern notation"
+        ],
+        "key_hyperparameters": [
+          "node labels",
+          "relationship types",
+          "relationship direction",
+          "property placement (node vs relationship)"
+        ],
+        "computational_complexity": "O(k) per traversal hop (index-free adjacency)",
+        "pros": [
+          "Relationships are stored records, not computed joins",
+          "Relationship properties (e.g. author position) ride along with the arrow",
+          "Patterns read almost like sentences, friendly to LLMs"
+        ],
+        "cons": [
+          "Set-based aggregates (totals, monthly reports) fit relational engines better",
+          "Every fact stored once means direction choice is a modeling decision"
+        ]
+      }
+    },
+    {
+      "index": 2,
+      "algorithm_name": "RDF Triple Modeling (Resource Description Framework)",
+      "category": "Graph Data Modeling",
+      "eli5": "Writing every fact as a tiny three-part sentence: subject, verb, object, where the verb is a global web address everyone agrees on.",
+      "purpose": "Express facts as subject-predicate-object triples with global IRIs so that organizations sharing a vocabulary can merge data without mapping work, and reasoners (RDFS/OWL) can infer new facts.",
+      "input_dataset": "Formal vocabularies, ontologies, linked-data datasets written in Turtle or other RDF syntaxes.",
+      "usecase_scenarios": [
+        "Cross-organization data merging with shared IRIs",
+        "Formal logic and ontology-driven inference",
+        "Interoperability with semantic-web standards (SKOS, OWL)"
+      ],
+      "outcome": "A dataset of three-part statements optimizable for global agreement and formal reasoning.",
+      "benchmark_metrics": [
+        "Triples loaded (via n10s import reports)",
+        "Reasoner inference correctness"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "n10s (neosemantics) plugin",
+          "Turtle syntax",
+          "rdflib"
+        ],
+        "key_hyperparameters": [
+          "IRI prefixes",
+          "handleVocabUris setting (KEEP / IGNORE /MAP)",
+          "ontology import format"
+        ],
+        "computational_complexity": "O(N) triples for import; reasoning depends on ontology expressivity",
+        "pros": [
+          "Shared vocabularies enable merge without mapping",
+          "Standards such as RDFS and OWL add formal meaning",
+          "Reasoners can infer new facts (superseded implies inactive)"
+        ],
+        "cons": [
+          "Spreads even simple facts (a title) across separate triples",
+          "Less compact and slower to traverse than property graphs",
+          "Queries less readable for developers than Cypher patterns"
+        ]
+      }
+    },
+    {
+      "index": 3,
+      "algorithm_name": "MERGE-based Idempotent Loading (CREATE vs MERGE)",
+      "category": "Data Ingestion",
+      "eli5": "A way of writing data that first looks whether the fact already exists and only creates it when missing, so running the loader twice changes nothing.",
+      "purpose": "Write nodes and relationships with MERGE so reruns never duplicate data, using ON CREATE SET / ON MATCH SET to record first appearance versus later matches.",
+      "input_dataset": "Batched rows of node/relationship data passed as UNWIND $rows parameters.",
+      "usecase_scenarios": [
+        "Rerun-safe loaders (load_peps.py, load_links.py)",
+        "Recording node creation date and match counts separately",
+        "Refreshing snapshots in place without cleanup steps"
+      ],
+      "outcome": "Loaders where a second run reports zero nodes/relationships created; 745 PEPs, 373 authors, 1,247 relationships loaded without duplicates.",
+      "benchmark_metrics": [
+        "summary.counters.nodes_created on rerun (should be 0)",
+        "Duplicate node counts"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Cypher MERGE",
+          "neo4j Python driver execute_query"
+        ],
+        "key_hyperparameters": [
+          "merge key (e.g. PEP number, Author name)",
+          "ON CREATE SET clauses",
+          "ON MATCH SET clauses"
+        ],
+        "computational_complexity": "O(N) per batch with unique index; MERGE pattern treated as a single unit",
+        "pros": [
+          "Never creates duplicates on rerun",
+          "ON CREATE / ON MATCH branches record provenance of writes",
+          "Combined with UNWIND enables batch loading"
+        ],
+        "cons": [
+          "MERGE on a whole pattern recreates every part if any part is missing (must merge nodes first, relationship last)",
+          "Slower than plain CREATE for known-fresh data"
+        ]
+      }
+    },
+    {
+      "index": 4,
+      "algorithm_name": "Node or Property Decision Test",
+      "category": "Graph Data Modeling",
+      "eli5": "Three questions that decide if a value becomes its own bubble in the graph or just a sticky note on an existing bubble.",
+      "purpose": "Systematically decide whether a source value becomes a node label instance or stays a property, by testing whether it is shared by many records and traversed, needs its own properties, or holds several values in one field.",
+      "input_dataset": "Source data fields (e.g. topic, python_version, status, type) with usage patterns from domain questions.",
+      "usecase_scenarios": [
+        "Promoting 'topic' and 'python_version' to Topic and PythonVersion nodes",
+        "Keeping 'status' as an indexed property (single value, only filtered on)",
+        "Avoiding nine tiny Status nodes each linked to hundreds of PEPs"
+      ],
+      "outcome": "A compact schema where only traversed, multi-valued or self-described values become nodes.",
+      "benchmark_metrics": [
+        "Query simplicity after promotion (pattern match vs string split)",
+        "Relationship counts versus property-filter query cost"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Manual modeling procedure"
+        ],
+        "key_hyperparameters": [
+          "shared by many records?",
+          "traversed by queries?",
+          "needs its own properties?",
+          "holds several values in one field?"
+        ],
+        "computational_complexity": "O(1) per value decision (design-time test)",
+        "pros": [
+          "Turns schema design into explicit, defensible decisions",
+          "Derived from domain questions rather than raw data",
+          "Prevents both over-modeling and hidden multi-valued fields"
+        ],
+        "cons": [
+          "Requires knowing the questions the graph must serve",
+          "Promotion of legacy properties needs expand-and-contract migration"
+        ]
+      }
+    },
+    {
+      "index": 5,
+      "algorithm_name": "Cypher Pattern Matching (MATCH / WHERE / RETURN)",
+      "category": "Query Languages",
+      "eli5": "Drawing a small picture of the data shape you want with circles and arrows, and letting the database find every part of the graph that looks like it.",
+      "purpose": "Describe the shape of an answer with node patterns, relationship patterns, property maps and predicates rather than a procedure, letting the COST planner choose the execution route.",
+      "input_dataset": "Graph data with labeled nodes, typed relationships and properties.",
+      "usecase_scenarios": [
+        "Reading single nodes with property-map equality filters",
+        "Filtering with AND/OR/NOT, comparison operators, IN lists, chained ranges",
+        "Null handling with IS NULL / IS NOT NULL",
+        "String matching with STARTS WITH / ENDS WITH / CONTAINS / =~ regex",
+        "Existence tests with EXISTS { ... } subqueries"
+      ],
+      "outcome": "Declarative queries that mirror domain questions line by line, e.g. a four-join SQL question shrinking into one Cypher pattern.",
+      "benchmark_metrics": [
+        "Database hits per query (PROFILE)",
+        "Estimated vs actual rows in query plans"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Cypher (Neo4j 5.x)",
+          "cypher-shell",
+          "Neo4j Browser"
+        ],
+        "key_hyperparameters": [
+          "node label narrowing",
+          "property map filters",
+          "WHERE predicate combination",
+          "ORDER BY / LIMIT / DISTINCT",
+          "map projections for compact returns"
+        ],
+        "computational_complexity": "Depends on plan: O(N) for label scans, O(log N + k) with index seeks",
+        "pros": [
+          "Same pattern scales from small to large graphs",
+          "Automatic parameterization of literals ($autoint_0)",
+          "Reads like a sentence for people and LLMs"
+        ],
+        "cons": [
+          "String operators (CONTAINS, STARTS WITH) scan every node without an index",
+          "Missing labels trigger AllNodesScan",
+          "Case-sensitive string comparisons by default"
+        ]
+      }
+    },
+    {
+      "index": 6,
+      "algorithm_name": "Variable-Length Paths and Quantified Path Patterns",
+      "category": "Query Languages",
+      "eli5": "Following arrows any number of steps (not just one) to walk chains like 'this PEP replaced that PEP which replaced an older one'.",
+      "purpose": "Traverse repeated relationship patterns with -[:TYPE*]-> or Neo4j 5 quantified path patterns like -[:TYPE]->{1,2}, with path variables and bounds to control depth.",
+      "input_dataset": "Graphs with chains or hierarchies (supersede chains, class hierarchies).",
+      "usecase_scenarios": [
+        "Following supersede chains back to the original PEP 241",
+        "Finding complete chains with NOT EXISTS predicates at both ends",
+        "Grouping duplicate paths by min(length(path)) for shortest distance",
+        "Walking SKOS class hierarchies with SCO*0..3"
+      ],
+      "outcome": "Recursive questions answered without recursive query syntax; e.g. five paths ending at PEP 241 including a 4-hop chain.",
+      "benchmark_metrics": [
+        "Path counts and lengths returned",
+        "Query time versus depth bound"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Cypher variable-length relationships",
+          "Neo4j 5 quantified path patterns"
+        ],
+        "key_hyperparameters": [
+          "hop bounds (*1..3, {1,2})",
+          "path variable assignment",
+          "nodes(path) / length(path) inspection",
+          "list comprehensions over path nodes"
+        ],
+        "computational_complexity": "Exponential in unbounded worst case; bounded depth keeps it tractable",
+        "pros": [
+          "Replaces recursive CTEs with a single asterisk",
+          "Quantified patterns can repeat longer multi-part patterns",
+          "Every distinct path returned, preserving branch history"
+        ],
+        "cons": [
+          "Unbounded asterisk can explode on large graphs",
+          "Returns paths, so the same node may appear multiple times (need DISTINCT or grouping)",
+          "Open ranges like {1,} still require care"
+        ]
+      }
+    },
+    {
+      "index": 7,
+      "algorithm_name": "Implicit Aggregation with WITH / collect() / UNWIND",
+      "category": "Query Languages",
+      "eli5": "Grouping rows silently by every column that isn't a math operation, squashing groups into lists, and blowing lists back up into rows.",
+      "purpose": "Aggregate without GROUP BY (every non-aggregated RETURN value becomes a grouping key), pipe rows through WITH to filter aggregates, gather groups into lists with collect(), and expand lists back into rows with UNWIND.",
+      "input_dataset": "Row streams produced by MATCH clauses; list parameters from Python.",
+      "usecase_scenarios": [
+        "Ranking prolific authors with count(p) ordering",
+        "Filtering aggregated values with WITH ... WHERE peps >= 20",
+        "Collecting an author's PEPs into one LLM-friendly list row",
+        "Splitting packed strings (split topic) into separate rows",
+        "UNWIND $rows for batch parameter loading"
+      ],
+      "outcome": "Compact result shapes (one row per entity with lists), e.g. Tim Peters' 11 PEPs in one row; 89 chunks written per single query.",
+      "benchmark_metrics": [
+        "Row counts through each pipeline stage",
+        "count(*) vs count(p) difference on nulls"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Cypher WITH",
+          "collect()",
+          "UNWIND"
+        ],
+        "key_hyperparameters": [
+          "grouping keys (all non-aggregated values)",
+          "collect(DISTINCT ...) for deduplication",
+          "WITH ... ORDER BY before collect() to control list order",
+          "list slicing [0..3] and size()"
+        ],
+        "computational_complexity": "O(rows) for aggregation and unwinding",
+        "pros": [
+          "Lists are ideal context units for LLMs",
+          "UNWIND collapses many round trips into one batched query",
+          "Pipeline mental model makes long queries debuggable"
+        ],
+        "cons": [
+          "Extra returned column silently splits groups into smaller ones",
+          "count(*) counts nulls while count(p) skips them",
+          "Collected list order depends on incoming row order"
+        ]
+      }
+    },
+    {
+      "index": 8,
+      "algorithm_name": "Parameterized Queries (Cypher Injection Prevention)",
+      "category": "Query Languages",
+      "eli5": "Sending the question and the values in separate envelopes so nobody can sneak a command into a value, and the database can reuse its plan.",
+      "purpose": "Pass values as $parameters instead of f-string interpolation, preventing Cypher injection, preserving types, and enabling server-side plan caching.",
+      "input_dataset": "Application-supplied values: numbers, strings, lists of row dictionaries.",
+      "usecase_scenarios": [
+        "Shared query module (pepgraph/queries.py) used by scripts and agents",
+        "Batch loading with UNWIND $rows",
+        "LIMIT as a parameter so callers choose row counts"
+      ],
+      "outcome": "One query string reused across all values; plans cached server-side; injection impossible.",
+      "benchmark_metrics": [
+        "Query plan cache reuse",
+        "Absence of injection vectors in generated queries"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "neo4j Python driver execute_query"
+        ],
+        "key_hyperparameters": [
+          "placeholder names ($number, $rows)",
+          "parameter dictionary passed alongside query string"
+        ],
+        "computational_complexity": "O(1) plan reuse per distinct query string",
+        "pros": [
+          "Blocks Cypher injection",
+          "Plan compiled once, reused for every value",
+          "Types (int, string, list) survive the trip intact"
+        ],
+        "cons": [
+          "Cannot parameterize labels or relationship types",
+          "Slightly more code than inline f-strings"
+        ]
+      }
+    },
+    {
+      "index": 9,
+      "algorithm_name": "EXPLAIN / PROFILE Query Plan Analysis",
+      "category": "Performance Optimization",
+      "eli5": "Asking the database to show you its recipe before cooking (EXPLAIN) or after cooking with a stopwatch on every step (PROFILE).",
+      "purpose": "Inspect the operator tree with EXPLAIN (plan only, safe for writes) or PROFILE (real execution with rows, database hits and memory per operator) to find and fix expensive operators.",
+      "input_dataset": "Any Cypher query against a populated graph.",
+      "usecase_scenarios": [
+        "Spotting NodeByLabelScan and AllNodesScan before production",
+        "Detecting CartesianProduct from unconnected MATCH patterns",
+        "Measuring index impact (PEP 484 lookup from 1,492 hits to 3)",
+        "Validating UNION rewrites (4,101 hits down to 4)"
+      ],
+      "outcome": "Queries tuned by database hits, the single most useful figure for comparing versions of a query.",
+      "benchmark_metrics": [
+        "Total database accesses (DB hits)",
+        "Rows and estimated rows per operator",
+        "Page cache hits/misses and allocated memory"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "cypher-shell",
+          "Neo4j Browser plan visualization"
+        ],
+        "key_hyperparameters": [
+          "EXPLAIN (no execution)",
+          "PROFILE (real execution)",
+          "plan read direction (bottom-up)"
+        ],
+        "computational_complexity": "PROFILE adds overhead proportional to rows processed",
+        "pros": [
+          "EXPLAIN is safe even for write queries",
+          "Pinpoints the exact operator responsible for slowness",
+          "Visual plan in Browser highlights expensive steps by shading"
+        ],
+        "cons": [
+          "PROFILE executes writes for real",
+          "Estimated rows are statistics-based guesses",
+          "Requires reading plans bottom-up, a learned skill"
+        ]
+      }
+    },
+    {
+      "index": 10,
+      "algorithm_name": "Uniqueness Constraints and Indexes (Schema Enforcement)",
+      "category": "Database Administration",
+      "eli5": "Telling the database 'only one bubble may have this name' — it enforces the rule and secretly builds a fast lookup table as a bonus.",
+      "purpose": "Create uniqueness constraints (which also create backing indexes), range indexes for filtered properties, and TEXT indexes for substring search, all with IF NOT EXISTS for rerun-safe schema scripts.",
+      "input_dataset": "Schema definition scripts applied to a Neo4j database.",
+      "usecase_scenarios": [
+        "pep_number / author_name / topic_name / version_name uniqueness constraints",
+        "Range index on PEP.status for status filters",
+        "TEXT index on title accelerating CONTAINS searches",
+        "chunk_id, module_name, concept_name, community_id constraints as schema grows"
+      ],
+      "outcome": "Duplicate creation rejected with 'already exists' errors; PEP 484 lookup drops from 1,492 to 3 database hits; Tim Peters query from 770 to 25 hits.",
+      "benchmark_metrics": [
+        "Database hits before/after index",
+        "constraints_added / indexes_added counters"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Neo4j 5.26 Community",
+          "scripts/apply_schema.py pattern"
+        ],
+        "key_hyperparameters": [
+          "constraint property (unique key)",
+          "index type (RANGE / TEXT / FULLTEXT / VECTOR)",
+          "IF NOT EXISTS idempotency"
+        ],
+        "computational_complexity": "O(log N) index seeks replacing O(N) label scans",
+        "pros": [
+          "Constraints protect data quality AND provide fast planner entry points",
+          "TEXT index turns CONTAINS into NodeIndexContainsScan (13 hits)",
+          "Idempotent schema scripts rebuildable on any fresh database"
+        ],
+        "cons": [
+          "Community edition offers only uniqueness constraints (NOT NULL requires Enterprise)",
+          "Each index adds write overhead",
+          "Property-key existence checks (GQL 01N50) still let queries read deprecated properties"
+        ]
+      }
+    },
+    {
+      "index": 11,
+      "algorithm_name": "Pydantic Schema-as-Code (models.py Single Source of Truth)",
+      "category": "Data Validation",
+      "eli5": "Writing the graph's rules once as small Python classes that then validate data, describe the schema to AI models, and audit the live graph.",
+      "purpose": "Define node labels as Pydantic BaseModel classes with Literal types, Field patterns and docstrings, plus a RELATIONSHIPS list of source/type/target triples, so one definition serves code, LLM prompts and validation.",
+      "input_dataset": "Node property dictionaries from the graph or from loaders.",
+      "usecase_scenarios": [
+        "Validating PEP records (9 statuses, 3 types, date pattern) with clear per-field errors",
+        "Auditing every node against its model (audit_graph.py)",
+        "Rendering prompt-ready schema text (describe_schema)",
+        "Versioning schema with SCHEMA_VERSION constant"
+      ],
+      "outcome": "One models.py drives validation, prompting and auditing; caught 2 vague version nodes ('2.x', '3.x') in seconds.",
+      "benchmark_metrics": [
+        "Invalid node counts per label",
+        "Validation error messages per broken rule"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Pydantic v2 (BaseModel, Field, Literal)",
+          "typing.get_args"
+        ],
+        "key_hyperparameters": [
+          "Literal allowed-value lists",
+          "Field(pattern=...) regex constraints",
+          "SCHEMA_VERSION",
+          "NODES dict and RELATIONSHIPS triples"
+        ],
+        "computational_complexity": "O(N) nodes x O(1) validation per node",
+        "pros": [
+          "Coerces '8' string to integer 8 automatically",
+          "One error message per broken rule, readable before any LLM is involved",
+          "Schema changes automatically update prompts (same classes)"
+        ],
+        "cons": [
+          "Extra properties ignored by default (legacy strings pass silently)",
+          "Cannot express cross-node rules (needs SHACL)",
+          "Requires Python-side enforcement for NOT NULL on Community edition"
+        ]
+      }
+    },
+    {
+      "index": 12,
+      "algorithm_name": "Schema Prompt Rendering for LLMs (describe_schema)",
+      "category": "LLM Engineering",
+      "eli5": "Turning your graph's rulebook into a short cheat-sheet the AI reads before writing queries, so it never invents labels that don't exist.",
+      "purpose": "Render Pydantic models into a compact prompt listing every label, its properties with allowed values, and every relationship as a copyable Cypher pattern.",
+      "input_dataset": "The NODES and RELATIONSHIPS definitions in models.py.",
+      "usecase_scenarios": [
+        "Preventing LLM from inventing WRITTEN_BY or Person labels",
+        "Teaching the model exact status values ('Final' not 'final')",
+        "Feeding text-to-Cypher and agent prompts",
+        "Detecting drift by comparing with db.schema.visualization()"
+      ],
+      "outcome": "Prompt-ready schema (~20 lines) leaving most of the context window free; models write valid labels and relationship patterns.",
+      "benchmark_metrics": [
+        "Valid Cypher generation rate",
+        "Silent zero-row failures from invented schema"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Pydantic model_fields introspection",
+          "CALL db.schema.visualization()"
+        ],
+        "key_hyperparameters": [
+          "inclusion of allowed Literal values",
+          "relationship meaning strings",
+          "docstring descriptions per label"
+        ],
+        "computational_complexity": "O(labels + relationships) to render",
+        "pros": [
+          "Relationships appear as Cypher patterns a model can copy directly",
+          "Allowed values stop case/wording guesses",
+          "Introspection complement: intended schema vs actual schema reveals drift"
+        ],
+        "cons": [
+          "Reflects intended schema; cannot reveal data that breaks rules without audit",
+          "Schema growth lengthens every prompt"
+        ]
+      }
+    },
+    {
+      "index": 13,
+      "algorithm_name": "Graph Audit (Node Validation + Relationship Triple Check)",
+      "category": "Data Validation",
+      "eli5": "A health inspector for your graph: checks every bubble against the rules and flags any arrow combination the rulebook never allowed.",
+      "purpose": "Audit the live graph by validating every node of each label against its Pydantic model, then checking every distinct (source label, relationship type, target label) triple against the ALLOWED set, plus unknown-label detection.",
+      "input_dataset": "Live Neo4j graph: all nodes with properties, all label/type combinations, db.labels() catalog.",
+      "usecase_scenarios": [
+        "Routine check after every load or refresh",
+        "Catching vague version nodes ('2.x', '3.x') that promotion scripts passed through",
+        "Detecting undocumented labels from new loaders (SchemaInfo, Graphiti labels)",
+        "Validating 15,091 Chunk nodes and 14-19 relationship triples"
+      ],
+      "outcome": "Short grouped report ending in 'audit passed' or a problem count with field/value details; works on restored backups too.",
+      "benchmark_metrics": [
+        "Invalid nodes per label",
+        "Unexpected relationship triples",
+        "Unknown labels"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Pydantic model_validate",
+          "collections.Counter",
+          "CALL db.labels()"
+        ],
+        "key_hyperparameters": [
+          "KNOWN_LABELS whitelist (extended for SchemaInfo, Entity, Episodic, Saga)",
+          "ALLOWED triples set from RELATIONSHIPS",
+          "error grouping key (field, value)"
+        ],
+        "computational_complexity": "O(N) nodes + O(T) distinct triples",
+        "pros": [
+          "Reads only from the live graph, works on backups",
+          "Counter grouping keeps reports short on large graphs",
+          "Both content (properties) and shape (triples) covered"
+        ],
+        "cons": [
+          "Requires updating KNOWN_LABELS as external tools add labels",
+          "Single-node scope; cross-node rules need SHACL"
+        ]
+      }
+    },
+    {
+      "index": 14,
+      "algorithm_name": "Expand-and-Contract Schema Migration",
+      "category": "Database Administration",
+      "eli5": "Renovating a live building: build the new wing first, let everyone move over at their own pace, and only demolish the old wing when nobody uses it.",
+      "purpose": "Evolve a live graph safely by adding new structure alongside old (expand), migrating loaders and queries gradually, then removing the old structure only after nothing reads it (contract), recording SCHEMA_VERSION throughout.",
+      "input_dataset": "Existing graph with legacy properties (topic, python_version strings) plus new node types (Topic, PythonVersion).",
+      "usecase_scenarios": [
+        "Promoting topics/versions to nodes while keeping string properties",
+        "Versioned migration scripts (migrate_v2.py) safe to rerun",
+        "Switching embedding models via new property + second index",
+        "Removing vague version nodes with filtered DETACH DELETE"
+      ],
+      "outcome": "Schema version 2 reached without breaking earlier scripts; second migration run reports zeros on every line.",
+      "benchmark_metrics": [
+        "Rerun counters (all zero on second run)",
+        "SchemaInfo node version recorded"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Cypher MERGE + filtered DETACH DELETE",
+          "SchemaInfo bookkeeping node"
+        ],
+        "key_hyperparameters": [
+          "version pattern filters (r'^\\d+\\.\\d+(\\.\\d+)?$')",
+          "SCHEMA_VERSION bump per change",
+          "migration step order"
+        ],
+        "computational_complexity": "O(changed data) per migration pass",
+        "pros": [
+          "No script breaks silently mid-migration",
+          "Rollback possible until contraction",
+          "Versioned, rerunnable migrations reproduce state on fresh databases"
+        ],
+        "cons": [
+          "Temporary double storage and dual structure",
+          "Contraction requires auditing every consumer of old structure"
+        ]
+      }
+    },
+    {
+      "index": 15,
+      "algorithm_name": "Header/Body PEP Source Parser",
+      "category": "Document Processing",
+      "eli5": "A tiny reader that splits a PEP file into its email-style header block and its body, remembering exactly where the body starts.",
+      "purpose": "Parse reStructuredText PEP files by reading header fields (PEP, Title, Author, Status...) that continue on indented lines and stop at the first blank line, keeping all source lines and the body start index for later line-level provenance.",
+      "input_dataset": "pep-*.rst files from a shallow clone of the python/peps repository (744 files).",
+      "usecase_scenarios": [
+        "Separating metadata (node properties) from body text (chunks)",
+        "Translating chunk positions back to original file line numbers",
+        "sync_headers.py reading current Status/Title from files"
+      ],
+      "outcome": "PepSource dataclass (number, headers dict, lines list, body_start) for every PEP except generated PEP 0.",
+      "benchmark_metrics": [
+        "Files parsed (744) versus PEP nodes (745, PEP 0 generated)",
+        "Header field completeness"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/parsing.py",
+          "dataclasses"
+        ],
+        "key_hyperparameters": [
+          "indentation rule for header continuation",
+          "blank-line header terminator",
+          "body_start = index + 1"
+        ],
+        "computational_complexity": "O(L) per file (L = lines)",
+        "pros": [
+          "A few lines of Python, no external parser",
+          "Preserves full source lines for provenance",
+          "Works for any email-header-style document format"
+        ],
+        "cons": [
+          "Tied to the PEP header convention",
+          "No structural validation of the body (handled by chunker)"
+        ]
+      }
+    },
+    {
+      "index": 16,
+      "algorithm_name": "Fixed-Window Chunking with Overlap (baseline)",
+      "category": "Document Processing",
+      "eli5": "Cutting a document into same-sized word windows where each window repeats a few words of the previous one, like shingles on a roof.",
+      "purpose": "Split document bodies into fixed word-count windows with a sliding overlap to soften hard cuts, serving as the naive baseline chunker.",
+      "input_dataset": "Tokenized word lists of document bodies.",
+      "usecase_scenarios": [
+        "Baseline comparison against paragraph and structure-aware chunkers",
+        "Quick chunking when document structure is unavailable"
+      ],
+      "outcome": "On PEP 8: 45 chunks averaging 197 words, 43 of 45 starting mid-paragraph, 28 of 45 mixing sections.",
+      "benchmark_metrics": [
+        "Chunk count and average words",
+        "Mid-paragraph starts",
+        "Mixed-section chunks (heading underline present)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/chunking.py fixed_chunks"
+        ],
+        "key_hyperparameters": [
+          "window size (200 words)",
+          "overlap (40 words)",
+          "step = size - overlap"
+        ],
+        "computational_complexity": "O(W) total words",
+        "pros": [
+          "Trivial to implement and predict",
+          "Uniform chunk sizes suit fixed-context models"
+        ],
+        "cons": [
+          "Breaks sentences and paragraphs arbitrarily",
+          "Blends the end of one section with the start of another",
+          "No heading context stored on chunks"
+        ]
+      }
+    },
+    {
+      "index": 17,
+      "algorithm_name": "Paragraph Packing Chunker (baseline)",
+      "category": "Document Processing",
+      "eli5": "Cutting only at paragraph breaks and then gluing neighboring paragraphs together until a size limit is reached.",
+      "purpose": "Split bodies at blank lines (paragraphs) and pack adjacent paragraphs while the combined word total stays under max_words, keeping sentences intact.",
+      "input_dataset": "Document lines with blank-line paragraph separators.",
+      "usecase_scenarios": [
+        "Respecting sentence integrity while approaching a word budget",
+        "Reused as the building block inside the structure-aware chunker"
+      ],
+      "outcome": "On PEP 8: 26 chunks averaging 274 words, 0 mid-paragraph starts, but 21 of 26 chunks still mix sections.",
+      "benchmark_metrics": [
+        "Chunk count and average words",
+        "Mid-paragraph starts (0)",
+        "Mixed-section chunks"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/chunking.py paragraphs() + pack()"
+        ],
+        "key_hyperparameters": [
+          "max_words packing limit (300)",
+          "paragraph detection on blank lines",
+          "line-number tracking (first, last) per block"
+        ],
+        "computational_complexity": "O(L) lines with O(1) word counting per pack step",
+        "pros": [
+          "Never breaks a paragraph",
+          "Tracks first/last line numbers for citations",
+          "Paragraph logic reused by the structure-aware chunker"
+        ],
+        "cons": [
+          "Knows nothing about headings; packed chunks span sections",
+          "Chunk sizes vary with paragraph lengths"
+        ]
+      }
+    },
+    {
+      "index": 18,
+      "algorithm_name": "Structure-Aware Chunking (Section Hierarchy Detection)",
+      "category": "Document Processing",
+      "eli5": "Reading a document like a human: noticing the underlined headings, tracking which section you are in, and never letting a chunk cross into the next section.",
+      "purpose": "Detect reStructuredText headings (line + underline of repeated punctuation), build the heading hierarchy from order of first use, assign each chunk a readable section path, and pack paragraphs within each section only.",
+      "input_dataset": "PepSource objects with lines and body_start.",
+      "usecase_scenarios": [
+        "Producing chunks with section paths like 'Code Lay-out > Indentation'",
+        "Guaranteeing no chunk crosses a heading boundary",
+        "Making each chunk citable by section and line range"
+      ],
+      "outcome": "On PEP 8: 50 chunks averaging 139 words, 0 mid-paragraph starts, 0 mixed sections; chosen chunker for the whole corpus (15,091 cleaned chunks).",
+      "benchmark_metrics": [
+        "Mid-paragraph starts (0)",
+        "Mixed sections (0)",
+        "Average chunk size (smaller but cleaner)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/chunking.py sections() + chunk_pep()"
+        ],
+        "key_hyperparameters": [
+          "UNDERLINE character set (=-~^\"'`#*+)",
+          "underline length >= title length",
+          "levels list (first-use order defines depth)",
+          "max_words per section (300)"
+        ],
+        "computational_complexity": "O(L) per document",
+        "pros": [
+          "No broken paragraphs and no mixed sections",
+          "Every chunk carries its heading path for context and citation",
+          "Short sections stay small, keeping topics separate"
+        ],
+        "cons": [
+          "More, smaller chunks cost extra nodes and embeddings",
+          "Depends on consistent underline conventions in the source format",
+          "Empty sections produce no chunks (acceptable)"
+        ]
+      }
+    },
+    {
+      "index": 19,
+      "algorithm_name": "Lexical Graph Construction (PART_OF / NEXT chains)",
+      "category": "Graph Data Modeling",
+      "eli5": "Storing each passage as a bubble linked to its document and to the passage that comes after it, like beads on a string per document.",
+      "purpose": "Store chunks as Chunk nodes with stable ids (pep-0008-0002), link them to their PEP with PART_OF and to their successor with NEXT, preserving reading order.",
+      "input_dataset": "Chunk rows with id, seq, section, body, start_line, end_line.",
+      "usecase_scenarios": [
+        "127 chunks and 124 NEXT links for PEPs 8, 20, 484 (one link fewer per PEP)",
+        "Retrievers walking reading order around a hit",
+        "Path retrieval between PEPs through their chunks"
+      ],
+      "outcome": "A lexical layer where every passage is anchored to its document, position, section and exact source lines.",
+      "benchmark_metrics": [
+        "chunks written vs NEXT links (n vs n - PEPs)",
+        "Audit validity of Chunk nodes"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/lexical.py",
+          "chunk_id uniqueness constraint"
+        ],
+        "key_hyperparameters": [
+          "chunk id format (pep-%04d-%04d)",
+          "seq ordering",
+          "NEXT linking via collect + range UNWIND"
+        ],
+        "computational_complexity": "O(chunks) writes plus O(chunks) link merges",
+        "pros": [
+          "Stable ids enable MERGE-based rerun safety",
+          "NEXT chains support order-aware retrieval",
+          "Section path and line ranges stored per chunk for citation"
+        ],
+        "cons": [
+          "Repeated seq values from chunker changes break chains (pipeline rebuilds avoid this)",
+          "Extra relationship count doubles with corpus size"
+        ]
+      }
+    },
+    {
+      "index": 20,
+      "algorithm_name": "Provenance Recording and Permanent Citation Links",
+      "category": "Data Governance",
+      "eli5": "Stamping every passage with 'exactly which file, which version, which cutter' so any fact can point to a never-changing web link of its source lines.",
+      "purpose": "Record source_path, SHA-256 source_hash, repository commit and chunker name on each document node, then build GitHub permalinks of the form commit/path#Lstart-Lend for every chunk.",
+      "input_dataset": "Source files plus git rev-parse HEAD of the repository.",
+      "usecase_scenarios": [
+        "Citation links like github.com/python/peps/blob/545c670.../peps/pep-0008.rst#L74-L130",
+        "Retrievers attaching verifiable evidence links to every passage",
+        "source_hash reused by the idempotent pipeline to skip unchanged files"
+      ],
+      "outcome": "Every generated reply can cite its evidence and a human can verify it with one click; edits are detected by hash change.",
+      "benchmark_metrics": [
+        "Chunks with complete provenance properties",
+        "Permalink validity (fixed commit, not floating HEAD)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "hashlib.sha256",
+          "git rev-parse",
+          "record_sources()"
+        ],
+        "key_hyperparameters": [
+          "hash of raw bytes (whitespace edits count as changes)",
+          "chunker name versioning (structure-v1)",
+          "ingested_at timestamp"
+        ],
+        "computational_complexity": "O(bytes) hashing per file",
+        "pros": [
+          "Line ranges only meaningful together with a fixed commit, both recorded",
+          "Chunker versioning makes code changes trigger rebuilds",
+          "Hash check far cheaper than re-parsing every run"
+        ],
+        "cons": [
+          "Commit differs by clone date (expected)",
+          "Requires the source repository to remain accessible for verification"
+        ]
+      }
+    },
+    {
+      "index": 21,
+      "algorithm_name": "Chunk Normalization and Content-Hash Deduplication",
+      "category": "Data Cleaning",
+      "eli5": "Tidying whitespace so copies look identical, then using each chunk's fingerprint to find and drop the same boilerplate repeated across hundreds of files.",
+      "purpose": "Normalize chunk bodies (Unicode NFC, tab replacement, trailing-space trim) then hash them; drop sections named in a BOILERPLATE set (Copyright) after a duplicate report justifies each rule; renumber seq without gaps.",
+      "input_dataset": "15,805 raw chunks across 744 files.",
+      "usecase_scenarios": [
+        "Duplicate report finding 662 copyright-notice chunks across 4 wording variants",
+        "Keeping 'None known.' Security Implications chunks that carry real claims",
+        "Renumbering keeps chunk ids continuous so NEXT chains stay unbroken"
+      ],
+      "outcome": "15,091 cleaned chunks; distinct hashes 14,938; repeated groups 132; retrieval no longer polluted by near-useless matches.",
+      "benchmark_metrics": [
+        "chunks vs distinct hashes vs repeated groups",
+        "Largest duplicate groups with previews",
+        "Retrieval noise reduction"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/cleaning.py",
+          "unicodedata.normalize",
+          "sha256[:16]"
+        ],
+        "key_hyperparameters": [
+          "NFC normalization",
+          "BOILERPLATE section set (deliberately small)",
+          "16-char truncated hash"
+        ],
+        "computational_complexity": "O(total chunk bytes)",
+        "pros": [
+          "Duplicate report keeps cleaning rules evidence-based, not guessed",
+          "One rule removes hundreds of repeats at once",
+          "Small explicit BOILERPLATE set is easy to extend with new evidence"
+        ],
+        "cons": [
+          "Every BOILERPLATE entry removes content corpus-wide (must stay justified)",
+          "Hash equality ignores only normalized differences, not paraphrases"
+        ]
+      }
+    },
+    {
+      "index": 22,
+      "algorithm_name": "Batched UNWIND Loading with Size Benchmarking",
+      "category": "Data Ingestion",
+      "eli5": "Sending rows to the database in big boxes instead of one at a time, and measuring which box size is fastest.",
+      "purpose": "Amortize fixed per-transaction round-trip costs by batching many rows into single UNWIND $rows queries, choosing batch size by measurement rather than intuition.",
+      "input_dataset": "15,091 chunk rows (the full cleaned corpus).",
+      "usecase_scenarios": [
+        "Comparing one transaction per PEP vs 1,000-row vs 5,000-row batches",
+        "batched() helper reused by every later writer (mentions, embeddings, entities)"
+      ],
+      "outcome": "one-per-PEP: 744 transactions, 5.4s; batch 1000: 16 transactions, 1.3s; batch 5000: 4 transactions, 1.2s — roughly 4x faster with almost all gain by 1,000 rows.",
+      "benchmark_metrics": [
+        "Transactions used",
+        "Wall-clock seconds for the same row count",
+        "Server memory and lock duration per batch"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "UNWIND $rows",
+          "pepgraph/lexical.py batched()",
+          "time.perf_counter"
+        ],
+        "key_hyperparameters": [
+          "batch size (a few thousand rows as sensible default)",
+          "parse cost excluded from timing for honest comparison",
+          "server-side CALL { ... } IN TRANSACTIONS for very large single-query imports"
+        ],
+        "computational_complexity": "O(rows) total; per-transaction overhead O(1) amortized",
+        "pros": [
+          "About 4x speedup demonstrated; latency matters more on remote databases",
+          "Batch helper shared across all pipeline steps",
+          "Measuring before choosing avoids oversized batches"
+        ],
+        "cons": [
+          "Very large batches raise server memory and hold locks longer",
+          "Tiny batches waste time on round trips"
+        ]
+      }
+    },
+    {
+      "index": 23,
+      "algorithm_name": "Idempotent Ingestion Pipeline (Hash-Skip-Rebuild)",
+      "category": "Data Ingestion",
+      "eli5": "A conveyor belt that checks each file's fingerprint, skips files it has already eaten, and fully rebuilds only the ones that changed.",
+      "purpose": "Produce the same graph no matter how often the pipeline runs: compare stored (source_hash, chunker) with current values, skip unchanged files, DETACH DELETE stale chunks of changed files, then write, link NEXT and record provenance in batches.",
+      "input_dataset": "The peps Git repository plus stored hash/chunker on PEP nodes.",
+      "usecase_scenarios": [
+        "First run: files=744 changed=744 chunks=15091 links=14347",
+        "Second run: changed=0 chunks=0 links=0 (instant)",
+        "Appending a test line to pep-0020.rst triggers changed=1 chunks=4 links=3"
+      ],
+      "outcome": "Rerun-safe ingestion where a single edited PEP rebuilds in isolation and stale surplus chunks (from shrinking files) are deleted.",
+      "benchmark_metrics": [
+        "changed file count per run",
+        "chunks/links written per run",
+        "Rerun producing zero writes"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/ingest.py",
+          "DETACH DELETE for stale chunks"
+        ],
+        "key_hyperparameters": [
+          "stored (hash, chunker) comparison key",
+          "BATCH = 2000 rows",
+          "CLEAR before write for changed PEPs"
+        ],
+        "computational_complexity": "O(files) hashing + O(changed chunks) rebuild",
+        "pros": [
+          "Deletes prevent old surplus chunks surviving shrunk files",
+          "DETACH DELETE clears stale NEXT links automatically",
+          "Hash-only cost for unchanged files makes reruns near-instant"
+        ],
+        "cons": [
+          "Hash computed per file every run (cheap but nonzero)",
+          "Chunker rename intentionally invalidates the whole corpus (by design)"
+        ]
+      }
+    },
+    {
+      "index": 24,
+      "algorithm_name": "spaCy Entity Ruler + Regex Hybrid Mention Extraction",
+      "category": "Information Extraction",
+      "eli5": "Teaching the computer to spot 'PEP 484', 'Python 3.12' and ``module`` names with rigid pattern rules instead of an expensive AI guess.",
+      "purpose": "Extract regular mentions with a blank-pipeline spaCy entity_ruler (PEP numbers, Python versions) plus a raw regex over double-backtick literals filtered by sys.stdlib_module_names for modules.",
+      "input_dataset": "All 15,091 chunk bodies.",
+      "usecase_scenarios": [
+        "Scanning the whole corpus in ~17 seconds",
+        "Finding 3,125 PEP references, 1,249 version mentions, 2,205 module mentions",
+        "Top modules: sys (388), typing (180), os (95), collections (69), types (58)"
+      ],
+      "outcome": "Cheap, fast, trustworthy mentions for regular patterns; LLM reserved for fuzzy concepts.",
+      "benchmark_metrics": [
+        "Mentions per label",
+        "Corpus scan time (~17s)",
+        "Recall against header links (SUPERSEDES 81%, REQUIRES 87%, TARGETS 36%)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "spaCy 3.8 entity_ruler",
+          "spacy.blank('en')",
+          "sys.stdlib_module_names"
+        ],
+        "key_hyperparameters": [
+          "token patterns (LOWER 'pep' + IS_DIGIT; :pep: role)",
+          "VERSION regex ^\\d\\.\\d{1,2}$",
+          "LITERAL regex ``([A-Za-z_]\\w*)(?:\\.\\w+)*``",
+          "exclusion of private modules and 'string'"
+        ],
+        "computational_complexity": "O(chunks x chunk_length) with batch_size=256 via nlp.pipe",
+        "pros": [
+          "Orders of magnitude faster than LLM extraction",
+          "sys.stdlib_module_names means no hand-maintained module list",
+          "Regex over raw string respects literal boundaries (tokenizer splits backticks)"
+        ],
+        "cons": [
+          "Cannot recognize idea-level concepts (assignment expression)",
+          "Deliberate narrow version pattern trades recall (36%) for precision",
+          "Excluded 'string' module is a corpus-specific judgment call"
+        ]
+      }
+    },
+    {
+      "index": 25,
+      "algorithm_name": "Structured LLM Output with JSON Schema (Ollama format)",
+      "category": "LLM Engineering",
+      "eli5": "Forcing the AI to answer on a fixed form instead of free prose, so the code can always read the reply.",
+      "purpose": "Constrain local LLM responses by passing a Pydantic-derived JSON schema as Ollama's format argument, then validating the reply with the same model class, tracking token usage and timing.",
+      "input_dataset": "Chunk bodies (concept extraction), community data (summaries), agent replies (claims).",
+      "usecase_scenarios": [
+        "Concept extraction returning list[str] validated as JSON",
+        "Community title + two-sentence summary schema",
+        "Claim extraction with typed fields (person, newer_pep)"
+      ],
+      "outcome": "Replies that always parse; usage metrics (prompt_tokens, output_tokens, seconds) captured for cost control.",
+      "benchmark_metrics": [
+        "Parse success rate",
+        "Tokens per call",
+        "Seconds per call on CPU"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "ollama.chat(format=...)",
+          "Pydantic model_json_schema / model_validate_json"
+        ],
+        "key_hyperparameters": [
+          "temperature: 0",
+          "schema strictness (typed fields over free-form subject)",
+          "model choice (qwen2.5:3b)"
+        ],
+        "computational_complexity": "One model call per chunk; ~14s per chunk on laptop CPU",
+        "pros": [
+          "Beats parsing free prose reliably",
+          "Same Pydantic model defines and validates the output",
+          "Usage stats enable corpus-scale cost estimation"
+        ],
+        "cons": [
+          "Temperature 0 does not fully guarantee identical output across runs (cache needed)",
+          "Small models may copy schema examples into results (prompt leakage)"
+        ]
+      }
+    },
+    {
+      "index": 26,
+      "algorithm_name": "Naive vs Schema-Guided Extraction Prompting",
+      "category": "LLM Engineering",
+      "eli5": "Comparing 'tell me the concepts' with a prompt that defines what a concept is, shows a formatting example, and bans names the rules already handle.",
+      "purpose": "Improve extraction quality with a guided prompt that defines the target type, states formatting rules (lowercase, 1-4 words, spaces), forbids rule-covered names (pep, python, modules) and passes chunk context (PEP number, title, section).",
+      "input_dataset": "The abstract chunk of PEP 572 plus 89-chunk sample.",
+      "usecase_scenarios": [
+        "Naive prompt mixing capitalization, nicknames and 'PEP' itself into results",
+        "Guided prompt producing clean lowercase spaced names within the 5-concept limit"
+      ],
+      "outcome": "Guided output clean but still returns 3 names for one idea (walrus operator / assignment expressions / named expressions) — resolution handled downstream; cost rises from 181 to 293 prompt tokens.",
+      "benchmark_metrics": [
+        "Name format compliance",
+        "Prompt tokens per call (+112)",
+        "Distinct-vs-synonym name counts"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/extract_llm.py TEMPLATES"
+        ],
+        "key_hyperparameters": [
+          "formatting example ('dictionary comprehension')",
+          "ban list (pep, python, PEP numbers, persons, modules)",
+          "max concepts (5)",
+          "context fields (number, title, section)"
+        ],
+        "computational_complexity": "One LLM call per chunk; prompt length is the main cost lever",
+        "pros": [
+          "Concrete examples work better than abstract rules for small models",
+          "Each rule addresses one observed weakness",
+          "Division of labor: prompt handles format, code handles merging"
+        ],
+        "cons": [
+          "Example phrases can leak into unrelated chunks (measured: 23 of 29 'dictionary comprehension' mentions were spurious)",
+          "Extra tokens per call multiply across the corpus",
+          "Cannot merge synonyms the chunk itself uses"
+        ]
+      }
+    },
+    {
+      "index": 27,
+      "algorithm_name": "Entity Resolution (Canonical Key + Alias Table + Grounding Check)",
+      "category": "Information Extraction",
+      "eli5": "Merging the nine ways of spelling one idea into a single official name, and throwing away names the passage never actually said.",
+      "purpose": "Collapse spelling variants via a canonical key (lowercase, punctuation to spaces, de-pluralize with ss/is/us/ics exceptions) plus a short alias table for true synonyms, and reject names whose words do not all appear in the chunk body (first-5-letters match).",
+      "input_dataset": "445 raw concept mentions over 322 distinct names from the 89-chunk sample.",
+      "usecase_scenarios": [
+        "Nine spellings collapsing into 'assignment expression'",
+        "Grounding removing 163 of 445 mentions including prompt-leaked 'dictionary comprehension'",
+        "Keeping chunks that legitimately repeat the PEP title"
+      ],
+      "outcome": "278 canonical names, 282 grounded mentions; cross-document bridges like 'assignment expression' linking 21 chunks of PEP 572 with 2 chunks of PEP 634.",
+      "benchmark_metrics": [
+        "Raw names vs canonical names vs grounded mentions",
+        "Largest merged variant group",
+        "Spurious-mention removal rate"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/resolve.py canonical()/grounded()"
+        ],
+        "key_hyperparameters": [
+          "de-pluralization exceptions (ss, is, us, ics)",
+          "ALIASES table (walrus operator -> assignment expression)",
+          "word[:5] grounding prefix",
+          "raw-name check before alias application"
+        ],
+        "computational_complexity": "O(mentions x name words) pure Python, negligible vs model calls",
+        "pros": [
+          "Pure Python costs nothing compared with a model call",
+          "Grounding exposes prompt-example leakage quantitatively",
+          "Alias table maps true synonyms under one formal name"
+        ],
+        "cons": [
+          "Embedding similarity shows residual near-duplicates (expression assignment) needing manual merges",
+          "Grounding can reject legitimate paraphrases the model contributed"
+        ]
+      }
+    },
+    {
+      "index": 28,
+      "algorithm_name": "SimpleKGPipeline (neo4j-graphrag library)",
+      "category": "LLM Engineering",
+      "eli5": "A ready-made machine that splits, embeds, extracts, resolves and writes a knowledge graph in one call — great for prototypes, hard to steer.",
+      "purpose": "Run SimpleKGPipeline with a declared schema of node types, relationship types and allowed patterns, Ollama LLM + embedder, and LexicalGraphConfig renaming to keep library output (KGDocument/KGChunk) separate from a custom lexical graph.",
+      "input_dataset": "Plain text (from_file=False), e.g. the body of PEP 20.",
+      "usecase_scenarios": [
+        "Quick prototyping of KG construction with sensible defaults",
+        "Comparing library defaults against a custom controlled pipeline"
+      ],
+      "outcome": "On PEP 20 (Zen of Python): 4.5 minutes, 1 KGDocument, 1 KGChunk, 20 Concept entities that are the aphorisms themselves — technically correct, semantically poor fit for a poem.",
+      "benchmark_metrics": [
+        "Resolver summary (nodes to resolve vs created)",
+        "Runtime per document",
+        "Semantic fit of extracted entities"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "neo4j-graphrag[ollama]",
+          "SimpleKGPipeline",
+          "LexicalGraphConfig",
+          "OllamaLLM",
+          "OllamaEmbeddings"
+        ],
+        "key_hyperparameters": [
+          "schema node_types / relationship_types / patterns",
+          "document_node_label / chunk_node_label renaming",
+          "__KGBuilder__ label for easy cleanup"
+        ],
+        "computational_complexity": "One async pipeline run per document; embeds its own chunks",
+        "pros": [
+          "Handles splitting, embeddings, extraction, resolution and writing in one call",
+          "Schema-guided like the custom approach",
+          "Excellent for quick prototypes"
+        ],
+        "cons": [
+          "Little control over chunk boundaries, provenance, prompts and caching",
+          "Small models follow document shape rather than intent (poem aphorisms as concepts)",
+          "Output requires cleanup (DETACH DELETE __KGBuilder__, drop helper index)"
+        ]
+      }
+    },
+    {
+      "index": 29,
+      "algorithm_name": "MENTIONS Relationship Linking (rule/llm source tagging)",
+      "category": "Graph Data Modeling",
+      "eli5": "Connecting every passage to the things it talks about, with a tag saying whether a fast rule or a fuzzy AI made the link.",
+      "purpose": "Link chunks to PEP, Module, PythonVersion and Concept nodes via MENTIONS relationships carrying a source property ('rule' or 'llm'), with per-label target clauses, PEP self-reference skipping and batched writes.",
+      "input_dataset": "Rule mentions over all chunks plus cached LLM concepts for the sample.",
+      "usecase_scenarios": [
+        "PEP: 3,125 rows -> 2,903 links (self-refs and missing numbers skipped)",
+        "VERSION: 1,249; MODULE: 2,205; CONCEPT: 280 links",
+        "Retrievers weighting rule-based citations above model-based concepts"
+      ],
+      "outcome": "Eleven relationship triples in the graph after linking; chunk pep-0634-0012 cites PEP 572 by rule and discusses capture pattern etc. by llm.",
+      "benchmark_metrics": [
+        "Rows sent vs mentions created per label",
+        "Second-run creation count (0)",
+        "Header-link recall (SUPERSEDES 81%, REQUIRES 87%, TARGETS 36%)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/link_mentions.py",
+          "shared LINK query template with per-label targets"
+        ],
+        "key_hyperparameters": [
+          "target clause per label (MATCH existing PEP vs MERGE others)",
+          "self-reference exclusion WHERE NOT (c)-[:PART_OF]->(t)",
+          "batch size 2000"
+        ],
+        "computational_complexity": "O(mentions) batched merges",
+        "pros": [
+          "source property keeps rule and model links distinguishable and weightable",
+          "Concepts grounded + canonicalized before reaching the graph",
+          "Cross-document bridges no metadata field ever recorded"
+        ],
+        "cons": [
+          "Version mentions weaker (36% recall) by deliberate precision-first pattern choice",
+          "LLM links only cover sampled PEPs until extraction is run at scale"
+        ]
+      }
+    },
+    {
+      "index": 30,
+      "algorithm_name": "Extraction Cost Estimation and Content-Hash Caching",
+      "category": "LLM Engineering",
+      "eli5": "Counting how many words the AI will eat before feeding it, and saving every reply in a notebook keyed by the passage's fingerprint so repeats are free.",
+      "purpose": "Measure per-chunk token usage, extrapolate corpus-scale costs, and cache LLM output under a key of (model name, content hash) so unchanged chunks never reach the model twice; include a prompt-version label in the key.",
+      "input_dataset": "89-chunk sample: 34,821 prompt tokens, 3,519 output tokens, 1,260 seconds.",
+      "usecase_scenarios": [
+        "Full-corpus estimate: ~5.9M prompt tokens, ~0.6M output tokens, ~59 CPU hours",
+        "Rerun of sample extraction costing zero LLM calls",
+        "Skipping boilerplate/short chunks and shortening prompts as cost levers"
+      ],
+      "outcome": "Reruns cost nothing and results are reproducible independent of model nondeterminism; scope decisions grounded in measured numbers.",
+      "benchmark_metrics": [
+        "llm_calls on rerun (0)",
+        "prompt_tokens / output_tokens totals",
+        "Seconds per chunk (~14s on laptop CPU)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "data/concepts.json cache",
+          "content_hash reuse from cleaning"
+        ],
+        "key_hyperparameters": [
+          "cache key = model:content_hash",
+          "prompt version label (avoids silent reuse after prompt edits)",
+          "cache file granularity (KB per hundred chunks)"
+        ],
+        "computational_complexity": "O(1) cache lookup per chunk; total LLM cost bounded by changed chunks only",
+        "pros": [
+          "Prompt length identified as the main spend lever",
+          "Cache protects reproducibility when models are nondeterministic",
+          "Hybrid design already moves regular mentions to free rules"
+        ],
+        "cons": [
+          "Key without prompt label silently reuses old results after prompt changes (must version the key)",
+          "GPU or hosted APIs change hours to minutes but not token totals"
+        ]
+      }
+    },
+    {
+      "index": 31,
+      "algorithm_name": "Embedding Storage via setNodeVectorProperty",
+      "category": "Vector Search",
+      "eli5": "Keeping each passage's list of meaning-numbers as a special property on its node, stored in a space-saving format.",
+      "purpose": "Store embedding vectors on nodes and relationships with db.create.setNodeVectorProperty / setRelationshipVectorProperty, which validate the list and use a more space-efficient representation than plain SET, alongside embedding_model and embedding_hash provenance.",
+      "input_dataset": "Text of chunks, PEP titles, concept names, SUPERSEDES relationship sentences.",
+      "usecase_scenarios": [
+        "Batch-writing chunk vectors with UNWIND $rows",
+        "Recording model name and content hash beside every vector",
+        "Relationship vectors for SUPERSEDES links"
+      ],
+      "outcome": "Vectors stored as LIST<FLOAT NOT NULL> readable as ordinary lists in Cypher, with staleness detectable from model/hash properties.",
+      "benchmark_metrics": [
+        "valueType(c.embedding) confirmation",
+        "Vector write throughput per batch"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "db.create.setNodeVectorProperty",
+          "db.create.setRelationshipVectorProperty"
+        ],
+        "key_hyperparameters": [
+          "vector property name (embedding)",
+          "embedding_model property",
+          "embedding_hash property",
+          "uniform dimension per index"
+        ],
+        "computational_complexity": "O(D) per vector write; wrong-size vectors fail at query time",
+        "pros": [
+          "Validated, space-efficient storage",
+          "Model + hash properties settle vector currency without guesswork",
+          "Relationship vectors supported by matching procedure"
+        ],
+        "cons": [
+          "All vectors in one index must share the same length",
+          "Mixing models under one property yields nonsense without any error (versioning required)"
+        ]
+      }
+    },
+    {
+      "index": 32,
+      "algorithm_name": "Embedding Model Comparison (hit@k / MRR benchmark)",
+      "category": "Model Selection",
+      "eli5": "Giving two meaning-models the same quiz with known answers and timing them, to pick the one that's fast and still finds the right documents.",
+      "purpose": "Compare candidate embedding models on a test set of known-answer questions plus random distractors, measuring hit@5 (correct PEP in top 5 chunks) and mean reciprocal rank within top 10, plus embedding speed and dimensions.",
+      "input_dataset": "12 questions with known target PEPs over a 39-PEP, 940-chunk test set (targets + 20 random others, seed 7).",
+      "usecase_scenarios": [
+        "nomic-embed-text (768d, 2048 tokens) vs all-minilm (384d, 256 tokens)",
+        "Choosing all-minilm for CPU-only setups",
+        "Deciding when a GPU justifies the larger model"
+      ],
+      "outcome": "Both models 12/12 hit@5, MRR@10 0.96; all-minilm embedded 940 chunks in 59s vs 525s (about 9x faster) at half the dimensions — chosen for the corpus.",
+      "benchmark_metrics": [
+        "hit@5",
+        "MRR@10",
+        "Embedding seconds",
+        "Vector dimensions"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/embeddings.py embed()",
+          "numpy argsort ranking",
+          "Ollama embeddings"
+        ],
+        "key_hyperparameters": [
+          "model prefixes (search_document: / search_query: for nomic)",
+          "query flag switching passage vs question prefix",
+          "batch size 64",
+          "random seed for reproducible sampling"
+        ],
+        "computational_complexity": "O(chunks x D) embedding; O(chunks) dot-product ranking",
+        "pros": [
+          "Model choice grounded in measurement, not defaults",
+          "Task-prefix conventions kept in one PREFIXES table",
+          "Both models unit-length, so dot product equals cosine"
+        ],
+        "cons": [
+          "all-minilm reads only 256 tokens: 4,430 of 15,091 chunks embedded from opening part only",
+          "Twelve questions is a small test; harder questions may favor the larger model",
+          "Speed figures are hardware-specific"
+        ]
+      }
+    },
+    {
+      "index": 33,
+      "algorithm_name": "HNSW Vector Index Creation and kNN Query",
+      "category": "Vector Search",
+      "eli5": "A fast lookout tower over all the meaning-numbers that finds the closest ones without comparing against every single one.",
+      "purpose": "Create Neo4j vector indexes (approximate HNSW) fixing dimensions and similarity function, then query nearest nodes with db.index.vector.queryNodes (and relationships with queryRelationships).",
+      "input_dataset": "Chunk embeddings (15,091 x 384d), PEP title embeddings, concept embeddings, SUPERSEDES relationship embeddings.",
+      "usecase_scenarios": [
+        "chunk_embedding index answering 'Can each subinterpreter have its own GIL?' with PEP 684 top hit (0.732)",
+        "pep_embedding / concept_embedding node indexes",
+        "supersedes_embedding relationship index landing on the metadata chain"
+      ],
+      "outcome": "Semantic search finding passages that use different words for the same concern; four ONLINE indexes at 100% population.",
+      "benchmark_metrics": [
+        "Top-k scores",
+        "Index state and populationPercent (SHOW VECTOR INDEXES)",
+        "Recall of approximate search vs exact (98.9% at default quantization)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "CREATE VECTOR INDEX",
+          "db.index.vector.queryNodes",
+          "db.index.vector.queryRelationships"
+        ],
+        "key_hyperparameters": [
+          "vector.dimensions (384)",
+          "vector.similarity_function (cosine)",
+          "vector.hnsw.m (16)",
+          "vector.hnsw.ef_construction (100)",
+          "k for neighbors returned"
+        ],
+        "computational_complexity": "Approximate O(log N) style lookups trading tiny accuracy for speed",
+        "pros": [
+          "Finds semantically related passages keyword search misses",
+          "Relationship indexes make links themselves searchable",
+          "Sensible HNSW defaults for mid-size collections"
+        ],
+        "cons": [
+          "Pure vector search finds similar-sounding passages even when exact-word passages exist elsewhere (PEP 3100 cited for PEP 8 rule)",
+          "Vector dimension tied to one model per index",
+          "Older docstring PEPs can outrank the canonical one"
+        ]
+      }
+    },
+    {
+      "index": 34,
+      "algorithm_name": "Cosine vs Euclidean Similarity Selection",
+      "category": "Vector Search",
+      "eli5": "Two rulers for measuring how close two meaning-arrows are: one compares their direction, the other the distance between their tips — for normalized arrows they always agree.",
+      "purpose": "Choose the similarity metric matching the model: cosine compares direction only, Euclidean measures straight-line distance; both rescaled to [0,1]. For unit-length vectors the Euclidean score is a fixed function of cosine, so rankings coincide.",
+      "input_dataset": "Stored chunk vectors (unit length) e.g. PEP 572 abstract as query.",
+      "usecase_scenarios": [
+        "Ranking neighbors of pep-0572-0000: both metrics rank the same 5 PEP 577 chunks in the same order (cosine 0.8878 = (1+0.7756)/2; euclidean 0.6903 = 1/(1+0.4487))",
+        "Deciding the default metric for normalized embedding models"
+      ],
+      "outcome": "Cosine chosen as natural default for normalized models; metric follows the model card otherwise.",
+      "benchmark_metrics": [
+        "Rank agreement between metrics",
+        "Score formulas: (1+cos)/2 and 1/(1+d^2)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "vector.similarity.cosine",
+          "vector.similarity.euclidean"
+        ],
+        "key_hyperparameters": [
+          "vector.similarity_function index setting",
+          "model card metric recommendation"
+        ],
+        "computational_complexity": "O(D) per comparison; identity d^2 = 2 - 2cos for unit vectors",
+        "pros": [
+          "For normalized models, scores read easily under cosine",
+          "Mathematical equivalence means no ranking penalty for either choice"
+        ],
+        "cons": [
+          "Euclidean only meaningful when vector lengths carry meaning",
+          "Mixing metrics across spaces invalidates comparisons"
+        ]
+      }
+    },
+    {
+      "index": 35,
+      "algorithm_name": "Entity and Relationship Embedding (titles, concepts, link sentences)",
+      "category": "Vector Search",
+      "eli5": "Giving short labels to documents, ideas and even the arrows between them, so a question can land directly on a link like 'PEP 566 supersedes PEP 426'.",
+      "purpose": "Embed short, fast labels: PEPs as 'PEP 484: Title', concepts by name, and SUPERSEDES relationships as full sentences, with elementId-based writes and matching node/relationship vector indexes.",
+      "input_dataset": "745 PEP titles, 206 concept names, 47 SUPERSEDES sentences.",
+      "usecase_scenarios": [
+        "'Which PEPs deal with packaging?' served by PEP title vectors instead of thousands of passages",
+        "Concept search finding 'name binding' for 'binding a name inside an expression'",
+        "Relationship search landing on the metadata replacement chain 566 -> 426 -> 345"
+      ],
+      "outcome": "All three sources embedded in ~13 seconds; relationship search returns the full supersede chain in one query; concept similarity exposes residual aliases for merging.",
+      "benchmark_metrics": [
+        "Embedded counts per source",
+        "Top-k scores on label/relationship queries"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/embed_entities.py",
+          "elementId matching",
+          "FOR ()[r:SUPERSEDES]-() relationship index pattern"
+        ],
+        "key_hyperparameters": [
+          "label composition (PEP n: title)",
+          "relationship sentence template",
+          "same 384d/cosine settings across indexes"
+        ],
+        "computational_complexity": "O(short labels x D); seconds for hundreds of vectors",
+        "pros": [
+          "Short labels embed extremely fast",
+          "Relationship vectors capture the change itself, returning both endpoints",
+          "High concept-name similarity is a strong merge hint for entity resolution"
+        ],
+        "cons": [
+          "More indexes to keep in sync with schema version",
+          "Label phrasing choices affect retrieval quality"
+        ]
+      }
+    },
+    {
+      "index": 36,
+      "algorithm_name": "FastRP Structural Graph Embedding",
+      "category": "Graph Algorithms",
+      "eli5": "Describing each bubble by repeatedly mixing in random summaries of its neighbors, so bubbles with the same friends end up with similar descriptions — without reading a single word.",
+      "purpose": "Compute structural embeddings with FastRP by repeatedly averaging random projections of neighbors on a GDS projection (all relationships undirected), writing vectors to target-label nodes only.",
+      "input_dataset": "GDS projection 'pep-structure': 1,122 nodes (PEP, Author, Topic), 2,904 undirected relationships (AUTHORED, SUPERSEDES, REQUIRES, HAS_TOPIC).",
+      "usecase_scenarios": [
+        "Placing PEP 484 among typing proposals (544 Protocols 0.954, 589 TypedDict 0.953, 482/585/586) purely from shared authors/topics/links",
+        "Reranking passage matches by structural relatedness",
+        "Features for link prediction"
+      ],
+      "outcome": "745 FastRP vectors written to PEP nodes; neighborhood semantically correct without using any document wording.",
+      "benchmark_metrics": [
+        "Cosine similarity of neighbors in structural space",
+        "Semantic correctness of top-5 neighborhood"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Neo4j Graph Data Science (GDS) gds.fastRP.stream"
+        ],
+        "key_hyperparameters": [
+          "embeddingDimension (128 common start)",
+          "randomSeed (42) for repeatability",
+          "orientation UNDIRECTED on all relationships",
+          "write only to PEP nodes (authors/topics as context)"
+        ],
+        "computational_complexity": "Near-linear in nodes + edges per iteration",
+        "pros": [
+          "Fast and deterministic with a seed",
+          "Captures shared-author/topic structure wording-based embeddings miss",
+          "Context labels need no stored vectors"
+        ],
+        "cons": [
+          "GDS Community edition limited to 4 CPU cores (irrelevant at this size)",
+          "Random projections less nuanced than learned walks for long-range structure"
+        ]
+      }
+    },
+    {
+      "index": 37,
+      "algorithm_name": "Node2Vec Structural Graph Embedding",
+      "category": "Graph Algorithms",
+      "eli5": "Taking many random strolls through the graph, treating each stroll like a sentence, and learning descriptions that predict which bubbles appear together on a stroll.",
+      "purpose": "Learn structural embeddings via random walks treated as sentences, capturing longer-range neighborhoods than FastRP at higher compute cost; in GDS, repeatability requires randomSeed together with concurrency: 1.",
+      "input_dataset": "The same 'pep-structure' projection.",
+      "usecase_scenarios": [
+        "Comparing neighborhoods with FastRP for PEP 484",
+        "Preferring longer-range relatedness signals (variable annotation syntax 0.993, theory of type hints 0.992)"
+      ],
+      "outcome": "Agrees with FastRP on the typing neighborhood but picks different members; scores crowd near 0.99 making ranking less decisive; slower than FastRP.",
+      "benchmark_metrics": [
+        "Neighbor overlap with FastRP",
+        "Score spread (decisiveness of ranking)",
+        "Runtime"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "GDS gds.node2vec.stream"
+        ],
+        "key_hyperparameters": [
+          "embeddingDimension (64 to keep run short)",
+          "randomSeed 42 + concurrency 1 for repeatability",
+          "walk parameters (walkLength, iterations defaults)"
+        ],
+        "computational_complexity": "O(walks x walkLength) plus training; slower than FastRP",
+        "pros": [
+          "Often captures longer-range neighborhoods",
+          "Complementary perspective to FastRP for comparison"
+        ],
+        "cons": [
+          "Slower than FastRP",
+          "Scores cluster near 0.99, weakening ranking signal",
+          "Repeatability requires single-threaded configuration"
+        ]
+      }
+    },
+    {
+      "index": 38,
+      "algorithm_name": "Embedding Versioning and Safe Model Switching",
+      "category": "Data Governance",
+      "eli5": "Writing the new meaning-numbers into a spare column first, checking they're better, then swapping — so search never goes down and you can always change your mind.",
+      "purpose": "Keep every vector trustworthy by storing embedding_model and embedding_hash beside it, auditing for model mixtures, and switching models with expand-and-contract: new property, second index, quality comparison, then cut over and drop the old.",
+      "input_dataset": "Stored chunk vectors and their model/hash properties; candidate model (nomic-embed-text, 768d).",
+      "usecase_scenarios": [
+        "Audit query grouping chunks by embedding_model (single row 'all-minilm' 15091 expected; null-model rows reveal interrupted runs)",
+        "Planned switch to a GPU-era model without downtime"
+      ],
+      "outcome": "Mixing models under one property detected before any search runs; model switch keeps every search working with rollback available at any moment.",
+      "benchmark_metrics": [
+        "Model-consistency audit rows",
+        "Quality comparison across old/new indexes before cutover"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Expand-and-contract pattern",
+          "embedding_model / embedding_hash properties"
+        ],
+        "key_hyperparameters": [
+          "new property name (embedding_nomic)",
+          "second index with new dimensions",
+          "temporary double storage window"
+        ],
+        "computational_complexity": "O(N x D) for the new model pass; rollback O(1) index pointer",
+        "pros": [
+          "Vectors from different models never silently mixed (they live in unrelated spaces)",
+          "Interrupted jobs resume: rerun continues with stale chunks only",
+          "Temporary double storage is the only cost"
+        ],
+        "cons": [
+          "Requires discipline to run the audit after every embedding job",
+          "Double storage until contraction"
+        ]
+      }
+    },
+    {
+      "index": 39,
+      "algorithm_name": "Scalar (int8) Vector Quantization with Recall Measurement",
+      "category": "Performance Optimization",
+      "eli5": "Rounding every meaning-number to a small whole number so the whole collection takes a quarter of the memory, then checking how few neighbors you lost.",
+      "purpose": "Reduce vector memory by storing values as 8-bit integers (single global scale, values in [-127, 127]) and measure the loss as top-10 neighbor overlap between float32 and int8 on random query chunks.",
+      "input_dataset": "15,091 chunk vectors x 384d (22.1 MiB as float32).",
+      "usecase_scenarios": [
+        "Deciding whether quantization fits a memory-constrained index",
+        "Validating Neo4j 5.26's default vector.quantization.enabled: TRUE",
+        "Estimating 768d model doubling the footprint"
+      ],
+      "outcome": "Memory cut to 5.5 MiB (quarter) with recall@10 = 0.989; changes concentrate among near-ties deep in the list.",
+      "benchmark_metrics": [
+        "Bytes before/after (22.1 -> 5.5 MiB)",
+        "recall@10 overlap on 200 random queries",
+        "Where ranking changes occur (near-ties)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "numpy int8 rounding",
+          "Neo4j vector.quantization.enabled index option"
+        ],
+        "key_hyperparameters": [
+          "single scale factor (max abs value)",
+          "quantization on/off in index options",
+          "hnsw m / ef_construction trade build time and memory for accuracy"
+        ],
+        "computational_complexity": "O(N x D) conversion; same order search in int8",
+        "pros": [
+          "75% memory saving with 98.9% exact-neighbor retention",
+          "Index quantization leaves stored property at full precision for exact functions",
+          "Defaults supported by measurement"
+        ],
+        "cons": [
+          "Simplest single-scale scheme; finer schemes do better",
+          "Exact ranking needs quantization disabled",
+          "Modest saving at small scale — decisive only at millions of chunks"
+        ]
+      }
+    },
+    {
+      "index": 40,
+      "algorithm_name": "Incremental Re-embedding (skip unchanged, plan full runs)",
+      "category": "Data Ingestion",
+      "eli5": "Only asking the meaning-model for new or changed passages, and doing arithmetic beforehand to know how long a full re-run would take.",
+      "purpose": "Re-embed only chunks whose stored (hash, model) differ from current; interrupted jobs resume naturally; estimate full re-embedding from measured rates before committing to it.",
+      "input_dataset": "All chunks with embedding_hash/embedding_model plus candidate model.",
+      "usecase_scenarios": [
+        "Rerun after first full pass: chunks=15091 embedded=0 seconds=0",
+        "Edit-triggered rebuilds embedding only fresh chunks",
+        "MODEL change marking every chunk stale (expand-and-contract applies)"
+      ],
+      "outcome": "Most refreshes take seconds; all-minilm ~16 chunks/s (935s for 15,091), nomic ~0.56s/chunk (~2.3h estimated full pass).",
+      "benchmark_metrics": [
+        "embedded count per run",
+        "Chunks per second per model",
+        "Estimated hours for full re-embedding"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/embed_chunks.py",
+          "batched writes of 64"
+        ],
+        "key_hyperparameters": [
+          "staleness check (hash, model) tuple",
+          "batch size 64",
+          "levers: larger batches, GPU, hosted API, changed-only runs"
+        ],
+        "computational_complexity": "O(changed chunks x D); unchanged chunks cost O(1) each",
+        "pros": [
+          "Safe to stop and restart long embedding jobs at any point",
+          "Decisions driven from stored hash/model rather than guesses",
+          "Strongest lever is limiting runs to new/changed chunks"
+        ],
+        "cons": [
+          "Model switch invalidates all vectors (by design)",
+          "Full re-embedding remains an overnight-scale job on CPU"
+        ]
+      }
+    },
+    {
+      "index": 41,
+      "algorithm_name": "Vector RAG Baseline (top-k passages -> local LLM)",
+      "category": "Retrieval-Augmented Generation",
+      "eli5": "The simplest recipe: find the five passages whose meaning is closest to the question, paste them into the AI's prompt with ID tags, and ask for an answer that cites them.",
+      "purpose": "Establish a reference pipeline: embed the question, take k nearest chunks from the vector index, format a passage block with bracketed chunk ids and PEP/section headers, and generate with a local LLM constrained to cite ids.",
+      "input_dataset": "Question text plus chunk_embedding index over 15,091 chunks.",
+      "usecase_scenarios": [
+        "Answering 'How many spaces should I use for indentation?'",
+        "Providing the --context inspection flag to see exactly what the model read"
+      ],
+      "outcome": "Works but exhibits classic pure-vector failure: correct fact (4 spaces) cited to the wrong source (PEP 3100 instead of PEP 8) because no PEP 8 passage reached the top five.",
+      "benchmark_metrics": [
+        "Correct-answer rate (2/8 on the evaluation set)",
+        "Citation correctness",
+        "Reply latency (~20s after model load)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/retrieval.py vector_ids/passage_block/generate",
+          "Ollama qwen2.5:3b"
+        ],
+        "key_hyperparameters": [
+          "k (5)",
+          "temperature 0",
+          "num_predict 200 (caps reply tokens)",
+          "instruction to admit missing information"
+        ],
+        "computational_complexity": "O(kNN lookup) + one LLM call; ~580-word contexts processable under a minute on laptop CPU",
+        "pros": [
+          "Simple reference point all later retrievers improve on",
+          "Bracketed ids make claims traceable to nodes",
+          "num_predict cap and refusal instruction control cost and honesty"
+        ],
+        "cons": [
+          "Finds similar-sounding passages even when exact-word passages exist elsewhere",
+          "Passages rarely state authors, dates or counts",
+          "Cites wrong sources when canonical passages miss top-k"
+        ]
+      }
+    },
+    {
+      "index": 42,
+      "algorithm_name": "Full-Text Index Search (Lucene BM25 with english analyzer)",
+      "category": "Information Retrieval",
+      "eli5": "An old-school word-search that ranks passages by word rarity and also understands that 'indent' and 'indentation' are the same word.",
+      "purpose": "Serve exact-word questions with a Neo4j FULLTEXT index (Apache Lucene, BM25 scoring, english analyzer with stemming and stop-word removal), sanitizing question text to plain words because Lucene treats ?, *, : as operators.",
+      "input_dataset": "Chunk section paths and bodies (FULLTEXT on [c.section, c.body]).",
+      "usecase_scenarios": [
+        "Questions hinging on exact terms: indentation, docstring, module names",
+        "Providing the keyword half of hybrid retrieval",
+        "1 ms matches vs 30,183 DB hits and 87 ms for a toLower CONTAINS scan"
+      ],
+      "outcome": "Keyword matches lift exact PEP 8 chunks that vector search missed; found 10 chunks for 'walrus' vs 12 via scan (whole-word matching skips grammar tokens like walrus_pattern).",
+      "benchmark_metrics": [
+        "BM25 scores",
+        "Latency (~1ms warm)",
+        "Recall/precision vs regex string scans"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "CREATE FULLTEXT INDEX",
+          "db.index.fulltext.queryNodes",
+          "re.findall(r'\\w+') sanitization"
+        ],
+        "key_hyperparameters": [
+          "fulltext.analyzer ('english')",
+          "indexed fields (section + body)",
+          "limit k",
+          "operator sanitization"
+        ],
+        "computational_complexity": "O(matched docs) after index lookup; sublinear in corpus",
+        "pros": [
+          "Beats embeddings for exact terms like module names",
+          "Stemming matches indent/indentation",
+          "Milliseconds per query"
+        ],
+        "cons": [
+          "Whole-word matching misses token-internal terms (walrus_pattern)",
+          "Raw question strings can break or distort Lucene queries",
+          "No semantic matching of paraphrases"
+        ]
+      }
+    },
+    {
+      "index": 43,
+      "algorithm_name": "Reciprocal Rank Fusion (hybrid vector + keyword retrieval)",
+      "category": "Information Retrieval",
+      "eli5": "Merging the word-search ranking and the meaning-search ranking by giving each item points for how high it placed in either list — no math needed to compare different score types.",
+      "purpose": "Fuse ranked lists whose scores live on different scales (cosine vs BM25) by position only: each chunk earns 1/(60 + rank) per list, summed to decide the final order.",
+      "input_dataset": "Top-20 ids from the vector index and top-20 from the fulltext index.",
+      "usecase_scenarios": [
+        "Fixing the indentation question: keyword hits on 'spaces'/'indentation' lift PEP 8 chunks into the fused top five",
+        "PEP 257 rising to second place for docstring formatting",
+        "Becoming the default starting retriever for the graph pipeline"
+      ],
+      "outcome": "Correct, cited answers where vector-only failed, at the cost of one extra index call of a few milliseconds.",
+      "benchmark_metrics": [
+        "Correct answers vs vector-only baseline",
+        "Fused rank of known-relevant chunks",
+        "Added latency (~ms)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/retrieval.py hybrid_ids"
+        ],
+        "key_hyperparameters": [
+          "candidate depth per list (20)",
+          "k constant (60) preventing a single first place from dominating",
+          "final k (5)"
+        ],
+        "computational_complexity": "O(L) for L list positions; trivial compared to the two index calls",
+        "pros": [
+          "No score-scale normalization needed (rank-based)",
+          "Cheap: reuses two existing indexes",
+          "Robust default for mixed lexical/semantic corpora"
+        ],
+        "cons": [
+          "Ignores absolute score magnitudes entirely",
+          "Quality depends on both candidate lists' depth",
+          "Still passage-level: no graph facts"
+        ]
+      }
+    },
+    {
+      "index": 44,
+      "algorithm_name": "One-Hop Subgraph Expansion (facts around hits)",
+      "category": "GraphRAG",
+      "eli5": "For every passage you found, also grabbing the arrows around it and around its parent document — who wrote it, what it replaced, what it depends on.",
+      "purpose": "Expand each retrieved chunk in two directions: MENTIONS from the chunk, and AUTHORED/SUPERSEDES/REQUIRES/HAS_TOPIC/TARGETS from its PEP, returning (source, type, target) facts deduplicated via DISTINCT.",
+      "input_dataset": "Hybrid retrieval hit ids.",
+      "usecase_scenarios": [
+        "Five GIL-question hits expanding to 17 facts: Eric Snow authored PEP 684; PEP 684 requires PEP 683; targets 3.12",
+        "Answering 'who' and 'when' questions passages alone cannot support"
+      ],
+      "outcome": "Facts that no passage states explicitly, ready for scoring and pruning; noise (irrelevant dependencies) also enters and must be pruned.",
+      "benchmark_metrics": [
+        "Facts per question (17 for 5 hits)",
+        "Noise ratio before pruning",
+        "Coverage of who/when/depends-on questions"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/retrieval.py expand()",
+          "CALL (c, p) { ... UNION ... } importing subquery"
+        ],
+        "key_hyperparameters": [
+          "relationship types expanded",
+          "UNION of chunk-level and PEP-level facts",
+          "coalesce() naming for readable sources/targets",
+          "default one hop (two hops flood via hubs)"
+        ],
+        "computational_complexity": "O(hits x degree) per expansion",
+        "pros": [
+          "Answers relationship questions no passage states",
+          "Subquery scopes variables cleanly",
+          "DISTINCT removes repeated PEP facts across sibling chunks"
+        ],
+        "cons": [
+          "Brings in less useful facts (unrelated dependencies)",
+          "Two-hop neighborhoods explode (63 PEPs via Guido van Rossum)",
+          "Facts need ranking before prompting"
+        ]
+      }
+    },
+    {
+      "index": 45,
+      "algorithm_name": "Text-to-Cypher Generation (schema-prompted, read-only, retry)",
+      "category": "LLM Engineering",
+      "eli5": "Letting a code-tuned AI write the database query for counting and lookup questions, but only after showing it the rulebook, running its query in a no-writing sandbox, and letting it retry once on error.",
+      "purpose": "Generate one read-only Cypher query from a natural-language question using a schema prompt with worked examples (including implicit grouping to prevent SQL GROUP BY slips), executed in a READ session with one error-feedback retry.",
+      "input_dataset": "Questions needing counts, lookups and aggregations (no passages required).",
+      "usecase_scenarios": [
+        "'Which PEPs did Eric Snow write that target Python 3.12?' -> correct multi-pattern query",
+        "'How many Final PEPs have the typing topic?' -> 34 (passage retrievers cannot answer)",
+        "'Which author wrote the most PEPs?' needs the count() example to avoid GROUP BY"
+      ],
+      "outcome": "Solved all four structural evaluation questions with ~26 words of context; a general (non-coder) model reversed HAS_TOPIC and returned zero rows.",
+      "benchmark_metrics": [
+        "Correct answers on structural questions (4/4 in comparison)",
+        "Average context words (26)",
+        "Query validity rate"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "qwen2.5-coder:3b via Ollama",
+          "session(default_access_mode='READ')",
+          "execute_read"
+        ],
+        "key_hyperparameters": [
+          "temperature 0",
+          "example set (direction, variable-length paths, implicit grouping)",
+          "error feedback format for retry",
+          "max retries (2 attempts then no rows)",
+          "row limit (20)"
+        ],
+        "computational_complexity": "One or two LLM calls plus the generated query's own cost",
+        "pros": [
+          "Answers aggregation/lookup questions no passage retriever can",
+          "Read-only sessions make writes impossible whatever the model outputs",
+          "Tiny context (~26 words) vs hundreds of passage words"
+        ],
+        "cons": [
+          "Valid Cypher can carry narrower semantics than the question (filtered on position: 1 unprompted)",
+          "Requires showing the generated query beside rows for trust",
+          "General models fail schema direction; a coder model is needed"
+        ]
+      }
+    },
+    {
+      "index": 46,
+      "algorithm_name": "APOC Subgraph Neighborhood Retrieval (apoc.path.subgraphAll)",
+      "category": "GraphRAG",
+      "eli5": "Collecting everything within a few arrows' reach of one document — but learning quickly that famous authors act like hubs that flood the result.",
+      "purpose": "Collect all nodes and relationships within a fixed number of hops from a start node using APOC's subgraphAll with a relationshipFilter restricting walkable types.",
+      "input_dataset": "PEP graph with AUTHORED/SUPERSEDES/REQUIRES relationships.",
+      "usecase_scenarios": [
+        "Two-hop neighborhood of PEP 572: 63 PEPs + 3 Authors (Guido van Rossum alone contributes 50 PEPs on hop two)",
+        "Deciding the default expansion depth for retrievers (one hop)"
+      ],
+      "outcome": "Demonstrates the hub-flooding problem: prolific authors turn a focused question into a tour of Python history; retriever defaults set to one hop.",
+      "benchmark_metrics": [
+        "Nodes per label at each hop level",
+        "Growth factor between hops"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "APOC apoc.path.subgraphAll"
+        ],
+        "key_hyperparameters": [
+          "maxLevel (2)",
+          "relationshipFilter ('AUTHORED|SUPERSEDES|REQUIRES')",
+          "start node selection"
+        ],
+        "computational_complexity": "O(reachable subgraph size), grows with hub degree",
+        "pros": [
+          "One procedure call gathers full local context",
+          "Relationship filter keeps the walk on meaningful types"
+        ],
+        "cons": [
+          "Hubs (prolific authors) flood neighborhoods within two hops",
+          "Unfiltered neighborhoods quickly outgrow prompt budgets",
+          "Better used for targeted queries than default retrieval"
+        ]
+      }
+    },
+    {
+      "index": 47,
+      "algorithm_name": "allShortestPaths Connecting-Chunk Retrieval",
+      "category": "GraphRAG",
+      "eli5": "When a question names two documents, finding the shortest chain of arrows between them — usually a passage of one that cites the other, explaining the link in its own words.",
+      "purpose": "Retrieve evidence connecting two named PEPs via allShortestPaths over PART_OF/MENTIONS/SUPERSEDES/REQUIRES (citations, not shared authors), returning the chunks on the path.",
+      "input_dataset": "PEP pairs named in questions (regex-extracted 'PEP (\\d+)').",
+      "usecase_scenarios": [
+        "PEP 572 <-> PEP 634 connected through chunk pep-0634-0012 (capture patterns bind names with walrus-operator scoping rules)",
+        "That passage missed both indexes' top five yet the graph found it in milliseconds via the existing MENTIONS relationship"
+      ],
+      "outcome": "Path-based evidence retrieval that beats both vector and keyword search when the connection is already recorded as a citation.",
+      "benchmark_metrics": [
+        "Path length (2 = direct chunk citation)",
+        "Whether path chunks appeared in index top-k (they often do not)",
+        "Retrieval latency (milliseconds)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "allShortestPaths",
+          "path_ids() in retrieval.py"
+        ],
+        "key_hyperparameters": [
+          "relationship whitelist (PART_OF|MENTIONS|SUPERSEDES|REQUIRES)",
+          "max depth (*..4)",
+          "requires exactly 2 named PEPs else returns []",
+          "k chunks limit"
+        ],
+        "computational_complexity": "Shortest-path search bounded by depth 4; fast on indexed start nodes",
+        "pros": [
+          "Finds citing passages neither index ranks highly",
+          "Through-authors paths deliberately excluded to avoid trivial connections",
+          "Millisecond responses from stored relationships"
+        ],
+        "cons": [
+          "Only applies when the question names two entities",
+          "Depth bound needed to avoid explosion",
+          "Depends on MENTIONS extraction quality"
+        ]
+      }
+    },
+    {
+      "index": 48,
+      "algorithm_name": "Embedding-Based Fact Scoring and Pruning",
+      "category": "GraphRAG",
+      "eli5": "Turning each graph fact into a little sentence, then keeping only the facts whose meaning points in the same direction as the question.",
+      "purpose": "Keep the facts that serve the question by embedding fact sentences ('source verb target') with the query and ranking by dot product (unit vectors = cosine), keeping the top-k.",
+      "input_dataset": "Expanded fact lists (e.g. 22 facts for the pattern-matching question).",
+      "usecase_scenarios": [
+        "'Who designed structural pattern matching?': 5 of 6 PEP 622 authors rank top (designed ~ authored in embedding space); version facts fall away",
+        "23 short sentences embedded in well under a second on CPU"
+      ],
+      "outcome": "8 strongest facts kept of 22; small models read short focused context far better than long ones.",
+      "benchmark_metrics": [
+        "Relevance of top-k facts vs question intent",
+        "Embedding time per fact batch (<1s for 23)",
+        "Context length reduction"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/retrieval.py prune()",
+          "all-minilm",
+          "numpy dot products"
+        ],
+        "key_hyperparameters": [
+          "keep (8)",
+          "fact sentence template (source + lowercase rel + target)",
+          "candidate pool width"
+        ],
+        "computational_complexity": "O(facts x D) embeddings + O(facts) scoring",
+        "pros": [
+          "Cheap (reuses the question embedding and fact sentences)",
+          "Removes hub noise before it reaches the prompt",
+          "Widen candidate pool while keeping keep small"
+        ],
+        "cons": [
+          "Semantic relatedness can miss the cut for exact-match facts (author Talin missed top 8)",
+          "One embedding model must serve facts and questions"
+        ]
+      }
+    },
+    {
+      "index": 49,
+      "algorithm_name": "Passage Diversification (per-PEP cap, path-priority)",
+      "category": "GraphRAG",
+      "eli5": "Making sure the five passages in the prompt come from different documents instead of five pieces of the same one, and always saving room for the passages that connect the two documents you asked about.",
+      "purpose": "Vary passage selection by capping chunks per PEP (2), skipping repeated ids, and feeding path ids first so connecting chunks take priority, with the PEP number parsed from the chunk id itself.",
+      "input_dataset": "Ranked candidate id lists: path_ids + hybrid_ids(15).",
+      "usecase_scenarios": [
+        "Three PEP 635 rationale chunks repeating each other and crowding out other proposals",
+        "Ensuring connecting chunks between two named PEPs survive the cut"
+      ],
+      "outcome": "Five diverse passages per context; no duplicate ids; extra database round trips avoided by parsing PEP from chunk id.",
+      "benchmark_metrics": [
+        "Distinct PEPs represented in top-k",
+        "Presence of path chunks in final selection"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/retrieval.py diverse()"
+        ],
+        "key_hyperparameters": [
+          "k (5)",
+          "per_pep cap (2)",
+          "candidate ordering (path ids first, 15 hybrid candidates)"
+        ],
+        "computational_complexity": "O(candidates) with O(1) id parsing",
+        "pros": [
+          "Prevents single-document domination of context",
+          "No extra DB round trip for PEP numbers",
+          "Simple, explainable rule"
+        ],
+        "cons": [
+          "Cap may drop genuinely relevant same-PEP chunks",
+          "Fixed cap ignores question type"
+        ]
+      }
+    },
+    {
+      "index": 50,
+      "algorithm_name": "Fact-Sentence Context Formatting for Small LLMs",
+      "category": "LLM Engineering",
+      "eli5": "Rewriting 'Guido van Rossum AUTHORED PEP 634' as 'Guido van Rossum wrote PEP 634.' — small models understand plain sentences far better than capitalized database labels.",
+      "purpose": "Format graph context for LLM consumption by mapping relationship types to verbs, describing chunk provenance ('Passage pep-0634-0012 of PEP 634'), assigning F-ids to facts for citation, and placing short dense facts before passages.",
+      "input_dataset": "Pruned facts (8) plus diversified passages (5).",
+      "usecase_scenarios": [
+        "Capitals-label format yielded only 2 designers and zero citations",
+        "Sentence format yielding named designers with [F1]-style citations",
+        "Context averaging ~580 words per question"
+      ],
+      "outcome": "Grounded replies whose every name traces back to an F-id and then to a relationship in the graph; incomplete lists (5 authors, 3 named) remain a small-model limitation.",
+      "benchmark_metrics": [
+        "Citation usage in replies",
+        "Facts recalled by the model vs available",
+        "Context word count"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/retrieval.py VERBS/describe/graph_context"
+        ],
+        "key_hyperparameters": [
+          "verb mapping table per relationship type",
+          "F-id and passage id schemes",
+          "facts-before-passages ordering",
+          "num_predict 200"
+        ],
+        "computational_complexity": "O(facts + passages) formatting",
+        "pros": [
+          "Small models read sentences far better than label formats",
+          "Facts carry their own provenance in the sentence",
+          "Same citation mechanism for facts and passages"
+        ],
+        "cons": [
+          "A 3B model may still miss list members present in context",
+          "Verb table needs maintenance as relationship types grow"
+        ]
+      }
+    },
+    {
+      "index": 51,
+      "algorithm_name": "Retriever Side-by-Side Evaluation (substring scoring)",
+      "category": "Evaluation",
+      "eli5": "Asking four different answer-machines the same eight questions with known answers and grading them side by side on correctness, prompt size and speed.",
+      "purpose": "Compare retrievers (vector, hybrid, graph, cypher) on a fixed question set with expected substrings, recording correctness, average context words and seconds per question through the same generate() function.",
+      "input_dataset": "8 questions with expected answer substrings (PEP numbers, author names, counts).",
+      "usecase_scenarios": [
+        "vector 2/8 (278 words, 23s); hybrid 2/8 (512 words, 28s); graph 4/8 (578 words, 36s); cypher 4/8 (26 words, 34s)",
+        "graph + cypher together covering 7 of 8 questions"
+      ],
+      "outcome": "Evidence that structural questions belong to Cypher retrieval and passage questions to the graph retriever; motivates a routing design.",
+      "benchmark_metrics": [
+        "correct count / 8 per retriever",
+        "average context words",
+        "seconds per question (includes model swapping)",
+        "per-question yes/no mark table"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/compare_retrievers.py",
+          "shared generate() for all contexts"
+        ],
+        "key_hyperparameters": [
+          "expected substring per question",
+          "retriever registry (one line per retriever)",
+          "temperature 0"
+        ],
+        "computational_complexity": "One retrieval + one generation per question per retriever (~30 min on laptop CPU)",
+        "pros": [
+          "Only the context differs between runs — a controlled experiment",
+          "Cheap, repeatable substring check",
+          "Reveals complementary strengths quantitatively"
+        ],
+        "cons": [
+          "Substring matching is rough; can miss correct paraphrases",
+          "Single-run results subject to small-model variance (graph's 4th success partly lucky)",
+          "Time includes model loading/swap effects"
+        ]
+      }
+    },
+    {
+      "index": 52,
+      "algorithm_name": "Citation Network Derivation (chunk MENTIONS -> PEP CITES with weight)",
+      "category": "Graph Data Modeling",
+      "eli5": "Squeezing thousands of 'this passage mentions that PEP' arrows into one clean 'this PEP cites that PEP' arrow per pair, counting the mentions as its weight.",
+      "purpose": "Lift chunk-level mentions to document-level CITES relationships between PEPs with a weight property counting mentions, for graph analytics that need document-level edges.",
+      "input_dataset": "PART_OF and MENTIONS subgraph across 15,091 chunks.",
+      "usecase_scenarios": [
+        "Deriving 1,584 CITES relationships (self-citations excluded)",
+        "derive_cites.py in the refresh pipeline: delete-all then recreate so removed mentions remove citations",
+        "Feeding PageRank, community detection and link prediction"
+      ],
+      "outcome": "A compact document citation network (745 nodes) suitable for GDS analytics; deterministic refresh behavior.",
+      "benchmark_metrics": [
+        "CITES relationship count (1,584)",
+        "Weight distribution",
+        "Refresh removed/recreated counts matching"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Cypher aggregation with count(*) + MERGE",
+          "scripts/derive_cites.py"
+        ],
+        "key_hyperparameters": [
+          "self-citation exclusion (p <> q)",
+          "weight = mention count",
+          "delete-then-recreate for refresh correctness"
+        ],
+        "computational_complexity": "O(mentions) aggregation pass",
+        "pros": [
+          "Document-level network far smaller and denser than chunk-level",
+          "Weights preserve mention intensity",
+          "Idempotent when recreated per refresh"
+        ],
+        "cons": [
+          "Full delete/recreate is O(edges) each refresh (fine at this scale)",
+          "Indirect mentions (describing a predecessor without citing its number) are lost"
+        ]
+      }
+    },
+    {
+      "index": 53,
+      "algorithm_name": "PageRank Centrality on Citations",
+      "category": "Graph Algorithms",
+      "eli5": "Ranking documents by treating each citation as a vote, where votes from highly-ranked documents count more — like popularity flowing through the network.",
+      "purpose": "Compute influence within the citation structure with PageRank: each PEP passes score along outgoing citations until scores settle; read together with raw citation totals to spot loop inflation.",
+      "input_dataset": "GDS projection 'peps' with directed CITES relationships (745 nodes, 1,584 edges).",
+      "usecase_scenarios": [
+        "Ranking: PEP 13 (6.68), 484 (6.53), 302 (4.88), 11 (4.74), 816 (4.14)... vs plain totals where PEP 8 (30 citations) ranks only 8th",
+        "Citation loop detection: PEP 11 <-> PEP 816 mutual citations inflate both scores"
+      ],
+      "outcome": "Influence ranking distinct from citation counts; converged run (200 iterations) swaps PEP 11 and PEP 302 versus the unconverged default.",
+      "benchmark_metrics": [
+        "PageRank score per node",
+        "citedBy counts alongside",
+        "didConverge flag and ranIterations (100 needed vs default 20)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "GDS gds.pageRank.stream/stats/mutate/write"
+        ],
+        "key_hyperparameters": [
+          "maxIterations (default 20 insufficient; 200 converged at 100)",
+          "dampingFactor (0.85 default)",
+          "relationshipTypes ['CITES'] (directed)",
+          "randomSeed where applicable"
+        ],
+        "computational_complexity": "O(iterations x edges)",
+        "pros": [
+          "Weighs citation source quality, not just counts",
+          "stats mode exposes convergence for verification",
+          "Scores writable as node properties for reranking retrieval"
+        ],
+        "cons": [
+          "Citation loops inflate participant scores (read with raw totals)",
+          "Default iterations may not converge — check didConverge",
+          "Scores not comparable across libraries (compare rankings only)"
+        ]
+      }
+    },
+    {
+      "index": 54,
+      "algorithm_name": "Louvain Community Detection",
+      "category": "Graph Algorithms",
+      "eli5": "Grouping documents that cite each other a lot into clubs, by moving members between clubs as long as a 'how clubby is the network' score keeps rising.",
+      "purpose": "Partition the undirected citation network into communities by greedily moving nodes to maximize modularity (links within groups vs between groups).",
+      "input_dataset": "'peps' projection with LINKED alias: CITES as UNDIRECTED with SINGLE aggregation (mutual citations merged).",
+      "usecase_scenarios": [
+        "stats mode: 108 communities, modularity 0.724, 4 levels",
+        "88 singleton communities = PEPs with no citation in either direction; 20 real communities cover 657 connected PEPs"
+      ],
+      "outcome": "Strong group structure confirmed (modularity > 0.3 threshold indicates meaningful groups); packaging, release, typing clusters identified.",
+      "benchmark_metrics": [
+        "communityCount (108)",
+        "modularity (0.724)",
+        "ranLevels (4)",
+        "singleton fraction"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "GDS gds.louvain.stats/stream"
+        ],
+        "key_hyperparameters": [
+          "relationshipTypes ['LINKED'] (undirected)",
+          "concurrency 1 for repeatability",
+          "maxLevels / level iterations defaults"
+        ],
+        "computational_complexity": "Near-linear per level in edges; heuristic overall",
+        "pros": [
+          "Fast greedy optimization",
+          "stats mode reports modularity for structure assessment",
+          "Good first pass for community summaries"
+        ],
+        "cons": [
+          "Known weakness: communities may be internally disconnected",
+          "Heuristic borders are soft (only 6 of 20 communities identical to Leiden)",
+          "Non-deterministic without single-thread + seed discipline"
+        ]
+      }
+    },
+    {
+      "index": 55,
+      "algorithm_name": "Leiden Community Detection",
+      "category": "Graph Algorithms",
+      "eli5": "A stricter club-finder than Louvain that adds a cleanup step guaranteeing every club is truly connected inside, usually ending with slightly better club scores.",
+      "purpose": "Improve on Louvain with a refinement step guaranteeing connected communities, accepting randomSeed + concurrency 1 for repeatable partitions whose ids become node properties.",
+      "input_dataset": "Same 'peps' projection, LINKED relationships.",
+      "usecase_scenarios": [
+        "108 communities, modularity 0.73 (slightly above Louvain's 0.724)",
+        "Seeded repeatable ids letting reruns update existing Community nodes instead of creating new ones",
+        "Chosen algorithm for all downstream community work"
+      ],
+      "outcome": "Stable, connected, repeatable communities; membership differs from Louvain only at boundaries (handful of boundary PEPs per community).",
+      "benchmark_metrics": [
+        "modularity (0.73)",
+        "communityCount",
+        "Membership agreement vs Louvain (6/20 exact matches)",
+        "Seed stability across runs"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "GDS gds.leiden.stats/stream/mutate"
+        ],
+        "key_hyperparameters": [
+          "randomSeed (42)",
+          "concurrency 1",
+          "relationshipTypes ['LINKED']",
+          "mutateProperty 'community'"
+        ],
+        "computational_complexity": "Near-linear per level; refinement adds modest cost",
+        "pros": [
+          "Guarantee of connected communities",
+          "Seed + single-thread makes ids stable across runs (essential when ids become data)",
+          "Slightly higher modularity than Louvain"
+        ],
+        "cons": [
+          "Still a heuristic: treat communities as groupings, never hard facts",
+          "Slower than Louvain by a small factor"
+        ]
+      }
+    },
+    {
+      "index": 56,
+      "algorithm_name": "LLM Community Summarization (title + two-sentence, structured)",
+      "category": "LLM Engineering",
+      "eli5": "Giving each club of documents its top ten most-cited members and favorite modules, then asking a small model to name the club and describe it in two sentences.",
+      "purpose": "Turn communities into retrievable units: collect the ten most cited members and eight most mentioned modules per community, then generate a specific-subject title (max 5 words) and a two-sentence summary through structured output, stored as Community nodes with IN_COMMUNITY links.",
+      "input_dataset": "20 multi-member Leiden communities from the seeded stream, member titles and module mention counts.",
+      "usecase_scenarios": [
+        "Titles like 'Python Syntax and Style', 'Type Hints and Generics', 'CPython ABI and Compatibility'",
+        "Prompt evolution: banning 'theme/shared/PEP/proposal/Python' after half of titles began 'Shared Theme'",
+        "Community.id uniqueness constraint keeping reruns idempotent"
+      ],
+      "outcome": "Twenty summarized communities in ~5 minutes; all summaries fit in one prompt for global search.",
+      "benchmark_metrics": [
+        "Title specificity (banned-word compliance)",
+        "Summary relevance to members",
+        "Runtime per community"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/communities.py",
+          "Ollama structured output",
+          "Summary Pydantic model"
+        ],
+        "key_hyperparameters": [
+          "top members (10, ordered by citation count or pagerank)",
+          "top modules (8)",
+          "title word cap (5) and banned words",
+          "temperature 0"
+        ],
+        "computational_complexity": "One LLM call per community (minutes for 20 on CPU)",
+        "pros": [
+          "Summaries make corpus-wide questions answerable",
+          "Seeded Leiden ids keep MERGE-based reruns stable",
+          "Explicit prompt bans counteract small-model vagueness"
+        ],
+        "cons": [
+          "Small model still slips banned words ('Python') into some titles",
+          "Quality depends on member selection (citation-ordered today)",
+          "One summary per community loses nuance in large communities"
+        ]
+      }
+    },
+    {
+      "index": 57,
+      "algorithm_name": "Global Search over Community Summaries",
+      "category": "Retrieval-Augmented Generation",
+      "eli5": "Answering 'what is this whole collection about?' by putting all the club descriptions into one prompt instead of hunting for passages.",
+      "purpose": "Answer corpus-wide overview questions by passing every community summary (with [C-id] citation markers and sizes) into a single prompt; for larger graphs, select relevant summaries first and combine partial replies.",
+      "input_dataset": "All 20 Community nodes ordered by size.",
+      "usecase_scenarios": [
+        "'What are the major areas of Python that the PEPs cover?' — a question no five passages can support",
+        "Graph retriever honestly refusing the same question; global search listing areas with citations"
+      ],
+      "outcome": "Overview answers citing community ids; fills the gap between passage retrieval and structural queries; 200-token cap can truncate long lists.",
+      "benchmark_metrics": [
+        "Area coverage vs communities",
+        "Citation of [C] ids",
+        "Reply truncation at num_predict cap"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/global_search.py",
+          "generate()"
+        ],
+        "key_hyperparameters": [
+          "summary ordering (size DESC)",
+          "[C{id}] citation format",
+          "num_predict 200",
+          "selection strategy for larger graphs (map-reduce over summaries)"
+        ],
+        "computational_complexity": "One LLM call with all summaries (fits easily at 20)",
+        "pros": [
+          "Answers questions spread across hundreds of documents",
+          "Citations traceable to communities and their members",
+          "Cheap: no per-passage retrieval needed"
+        ],
+        "cons": [
+          "num_predict cap truncates long enumerations",
+          "Scales to summary selection for much larger graphs",
+          "Overview granularity limited by community quality"
+        ]
+      }
+    },
+    {
+      "index": 58,
+      "algorithm_name": "GDS Link Prediction Pipeline (FastRP + embedding features, logistic regression)",
+      "category": "Machine Learning",
+      "eli5": "Teaching a small student model what real citations look like — using both 'position in the network' and 'title meaning' clues — then asking it to score pairs of documents that are not yet linked.",
+      "purpose": "Train a link prediction classifier in a GDS pipeline: compute FastRP node features (contextRelationshipTypes LINKED), combine node properties per pair via hadamard (fastrp) and cosine (title embedding) feature steps, split links for testing, and train logistic regression with AUCPR metric.",
+      "input_dataset": "'peps' projection: 745 PEPs, LINKED relationships, stored title embeddings.",
+      "usecase_scenarios": [
+        "train AUCPR 0.827 / test 0.802 (0.5 = guessing, 1.0 = perfect ranking)",
+        "FastRP-only first run reached 0.706; adding title-embedding cosine raised it to 0.802"
+      ],
+      "outcome": "Held-out link ranking quality that, combined with structure + meaning features, confirms the hybrid principle; close train/test scores show no memorization.",
+      "benchmark_metrics": [
+        "AUCPR train/test",
+        "Feature ablation deltas",
+        "Calibration of predicted probabilities"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "GDS beta.pipeline.linkPrediction (create/addNodeProperty/addFeature/configureSplit/addLogisticRegression/train)"
+        ],
+        "key_hyperparameters": [
+          "fastRP embeddingDimension 64, randomSeed 42",
+          "feature combinators (hadamard, cosine)",
+          "testFraction 0.2, trainFraction 0.5",
+          "metrics ['AUCPR'], randomSeed 42"
+        ],
+        "computational_complexity": "Training over sampled pairs; in-memory projection; minutes at this scale",
+        "pros": [
+          "Whole workflow packaged as a pipeline (features, split, model)",
+          "Structure + meaning features measurably outperform either alone",
+          "predict.stream returns only unconnected pairs"
+        ],
+        "cons": [
+          "Poorly calibrated probabilities (all near 0.5) — only order carries meaning",
+          "AUCPR measures existing links, not the usefulness of proposed ones (manual review needed)",
+          "Trained model lives only in memory (recreate after restart)"
+        ]
+      }
+    },
+    {
+      "index": 59,
+      "algorithm_name": "Predicted Link Review and MAY_RELATE Persistence",
+      "category": "Machine Learning",
+      "eli5": "Letting the model suggest the top twenty 'these two documents should really cite each other' pairs, then storing them in a clearly separate 'maybe' bucket for humans to check.",
+      "purpose": "Stream top-N unconnected pairs above a probability threshold as suggestions, review them manually for genuine relationships, and persist them as MAY_RELATE relationships (separate type from real CITES) with probability, via mutate + relationship write.",
+      "input_dataset": "Trained cites-model over the 'peps' projection.",
+      "usecase_scenarios": [
+        "Top 6 predictions: PEP 575/576 (competing proposals), 8012/8013 (rival governance models), 513/656, 630/3121, 216/256 — none mention each other anywhere",
+        "Writing top 20 as 40 directed MAY_RELATE relationships with probabilities"
+      ],
+      "outcome": "Genuinely related but unwritten links surfaced for human review; schema keeps predictions clearly apart from real citations ('needs review' meaning reaches every LLM prompt).",
+      "benchmark_metrics": [
+        "Manual plausibility of top-N pairs",
+        "Probability spread (~0.50, poor calibration)",
+        "relationshipsWritten (40 for 20 undirected pairs)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "gds.beta.pipeline.linkPrediction.predict.stream/mutate",
+          "gds.graph.relationship.write"
+        ],
+        "key_hyperparameters": [
+          "topN (20)",
+          "threshold (0.5)",
+          "mutateRelationshipType MAY_RELATE",
+          "probability property carried to write"
+        ],
+        "computational_complexity": "All-pairs scoring on the projection, bounded by topN output",
+        "pros": [
+          "Finds links authors never wrote (verified rivals/competitors)",
+          "Separate relationship type + schema meaning prevents models presenting predictions as facts",
+          "Undirected prediction written both directions preserves symmetric intent"
+        ],
+        "cons": [
+          "Each prediction needs human review before promotion",
+          "Probabilities near 0.5 carry no absolute meaning",
+          "Recommendation quality depends on feature and training choices"
+        ]
+      }
+    },
+    {
+      "index": 60,
+      "algorithm_name": "GDS Memory Estimation and Mutate-Mode Algorithm Chaining",
+      "category": "Performance Optimization",
+      "eli5": "Checking how much brain-RAM an algorithm needs before running it, and chaining several algorithms together inside the in-memory copy so nothing touches the disk until the end.",
+      "purpose": "Estimate projection and algorithm memory with .estimate variants (returning ranges, checked against free heap), and chain algorithms via mutate mode writing results as projection properties consumed by later algorithms, with stream/stats/write modes for rows/summaries/persistence.",
+      "input_dataset": "GDS projections (e.g. 'peps' with embeddings).",
+      "usecase_scenarios": [
+        "Projection estimate [303 KiB ... 463 KiB]; Leiden estimate [697 KiB ... 771 KiB]",
+        "PageRank mutate (maxIterations 200 -> converged at 100) then Leiden mutate in the same projection: 745 nodes, 1,730 KiB, properties [embedding, pagerank, community]",
+        "stats mode revealing didConverge FALSE at default 20 iterations"
+      ],
+      "outcome": "Cheap algorithm chains with nothing written to disk until the final nodeProperties.write; heap problems surface as clear errors instead of OOM crashes.",
+      "benchmark_metrics": [
+        "requiredMemory ranges",
+        "ranIterations / didConverge",
+        "projection memoryUsage and property list"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "gds.graph.project.estimate",
+          "gds.<algo>.<mode>.estimate",
+          "gds.graph.nodeProperties.write",
+          "gds.graph.list"
+        ],
+        "key_hyperparameters": [
+          "execution mode (stream/stats/write/mutate)",
+          "mutateProperty names",
+          "maxIterations raised until didConverge",
+          "heap sizing versus minimum estimate"
+        ],
+        "computational_complexity": "Estimates O(1); chains avoid repeated projection loads",
+        "pros": [
+          "Memory surprises eliminated before runs",
+          "Mutate chains keep intermediate results in memory (fast, inspectable, droppable)",
+          "Clear error instead of OOM when heap is short"
+        ],
+        "cons": [
+          "Estimates are ranges, not exact",
+          "Projection contents vanish with the catalog (must write to persist)",
+          "Convergence requires checking, not assuming"
+        ]
+      }
+    },
+    {
+      "index": 61,
+      "algorithm_name": "NetworkX Cross-Validation of GDS Results",
+      "category": "Evaluation",
+      "eli5": "Recomputing the same rankings and clubs with a completely different Python toolbox to make sure the first toolbox's numbers weren't a fluke.",
+      "purpose": "Load the citation graph into NetworkX (pure Python), rerun PageRank and Louvain, and compare rankings (never raw scores) with GDS results to validate settings and catch implementation-specific quirks.",
+      "input_dataset": "745 PEP nodes, 1,584 CITES edges pulled via the driver.",
+      "usecase_scenarios": [
+        "Same top-8 PEPs from both libraries; NetworkX matches first GDS run (302 above 11) but not the converged one",
+        "Louvain: 109 communities, modularity 0.729 vs GDS 108 / 0.724",
+        "Both algorithms in NetworkX finish under 0.1s at this size"
+      ],
+      "outcome": "Cross-library agreement building trust in GDS settings; differences traced to dangling-node handling and score normalization.",
+      "benchmark_metrics": [
+        "Rank overlap of top-k",
+        "Community count and modularity deltas",
+        "Runtime comparison (single-thread Python vs parallel GDS)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "networkx>=3.4 (nx.pagerank, nx.community.louvain_communities, modularity)"
+        ],
+        "key_hyperparameters": [
+          "alpha 0.85",
+          "seed 42",
+          "to_undirected() for community detection"
+        ],
+        "computational_complexity": "Same asymptotics as GDS but single-threaded; sharply slower at millions of edges",
+        "pros": [
+          "Independent implementation validates parameter choices",
+          "Ideal for quick prototyping before production GDS runs",
+          "No database coupling for experimentation"
+        ],
+        "cons": [
+          "Single Python thread scales poorly beyond small graphs",
+          "Dangling-node and normalization details shift close rankings",
+          "Compare rankings only, never raw scores across libraries"
+        ]
+      }
+    },
+    {
+      "index": 62,
+      "algorithm_name": "Rule Testing Against Data (rules vs statistical guesses)",
+      "category": "Knowledge Representation",
+      "eli5": "Before trusting a rule like 'every replaced proposal is marked Replaced', asking the database how often that's actually true — and discovering it's only half true.",
+      "purpose": "Test each candidate inference rule against existing data before deployment: group the affected nodes and measure how often the rule's conclusion holds, distinguishing certain rules (no probability) from statistical predictions (probabilities near 0.5).",
+      "input_dataset": "Superseded PEPs grouped by status; MAY_RELATE predictions for contrast.",
+      "usecase_scenarios": [
+        "Plausible rule 'superseded PEP should have status Superseded' broken by data: only 21 of 42 superseded PEPs carry that status (others Withdrawn 7, Final 6, Rejected 6, Deferred 1, Active 1)",
+        "Reverse rule holds: only 4 of 745 PEPs with status Superseded lack a superseding PEP — becomes a constraint"
+      ],
+      "outcome": "Rules validated or refined before a rule engine applies them to every node; constraint violations point to specific records a person can fix.",
+      "benchmark_metrics": [
+        "Rule satisfaction rate on existing data",
+        "Violation counts per rule",
+        "Contrast with prediction probabilities"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "Cypher grouping queries",
+          "manual validation procedure"
+        ],
+        "key_hyperparameters": [
+          "condition pattern",
+          "conclusion pattern",
+          "threshold for promoting a rule to a constraint"
+        ],
+        "computational_complexity": "O(affected nodes) per test query",
+        "pros": [
+          "Prevents a misunderstanding of the domain being applied to every node",
+          "Separates certain derived facts (rule-tagged) from suggestions (probability-tagged)",
+          "Constraint violations are individually actionable"
+        ],
+        "cons": [
+          "Requires human judgment about why a rule fails",
+          "Rules only cover recorded facts, not unwritten claims"
+        ]
+      }
+    },
+    {
+      "index": 63,
+      "algorithm_name": "Cypher Inference Rules to Fixpoint (rule engine)",
+      "category": "Knowledge Representation",
+      "eli5": "Small 'if this pattern exists, add that relationship' rules run over and over until one full round adds nothing new — then you know every conclusion has been drawn.",
+      "purpose": "Express inference rules as MATCH (condition) + MERGE (conclusion), each tagging derived relationships with a rule property, and iterate all rules in passes until a pass creates nothing (fixpoint), proving idempotence.",
+      "input_dataset": "Extracted graph facts (AUTHORED, MENTIONS, SUPERSEDES).",
+      "usecase_scenarios": [
+        "co_author rule: 982 COLLABORATED_WITH relationships (a.name < b.name stores each pair once, shared PEP count recorded)",
+        "discusses rule: 31 DISCUSSES links for concepts mentioned in >= 2 chunks of a PEP",
+        "Pass 1 creates everything, pass 2 confirms zeros (misplaced CREATE instead of MERGE would loop forever)"
+      ],
+      "outcome": "1,013 derived facts in under a second, each traceable to its rule via the rule property; MATCH ()-[r]->() WHERE r.rule IS NOT NULL lists all inferred facts.",
+      "benchmark_metrics": [
+        "Relationships created per rule per pass",
+        "Passes to fixpoint (2 for read-only rules)",
+        "Rerun idempotence (all zeros)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/rules.py RULES + run_rules()"
+        ],
+        "key_hyperparameters": [
+          "direction fixer (a.name < b.name)",
+          "aggregation thresholds (chunks >= 2)",
+          "rule property tag per relationship",
+          "loop termination on empty pass"
+        ],
+        "computational_complexity": "O(passes x pattern matches); converges quickly for read-only rules",
+        "pros": [
+          "MERGE makes every rule rerun-safe",
+          "Fixpoint loop handles self-feeding rules (transitive closure) without extra code",
+          "rule property lets any query include/exclude inferred facts"
+        ],
+        "cons": [
+          "Rules reading their own output may need several passes",
+          "Bug in rule (CREATE) causes infinite creation — watch pass counters",
+          "No probabilities; correctness rests on testing against data"
+        ]
+      }
+    },
+    {
+      "index": 64,
+      "algorithm_name": "Transitive Closure Materialization (REPLACES chain rule)",
+      "category": "Knowledge Representation",
+      "eli5": "Pre-computing 'replaces the replacement of the replacement' links once, so 'does A replace B?' becomes a single arrow lookup instead of a chain walk every time.",
+      "purpose": "Materialize the transitive closure of SUPERSEDES into REPLACES relationships with two rules: copy direct links, then join two existing REPLACES links into a third when absent, iterating to fixpoint; verify acyclicity first.",
+      "input_dataset": "SUPERSEDES chains over 745 PEPs.",
+      "usecase_scenarios": [
+        "Pass 1: replaces=47 direct + 3 two-step; pass 2: +2 longer; pass 3: 0 — 52 REPLACES total",
+        "Exactly matching the distinct pairs SUPERSEDES* connects at query time (equality check as closure test)",
+        "Answering 'does A replace B?' thousands of times without path search per call",
+        "Cycle check MATCH (p:PEP)-[:SUPERSEDES*]->(p) returns none"
+      ],
+      "outcome": "52 materialized transitive links; verified closure; amortized O(1) lookups replacing per-query path expansion.",
+      "benchmark_metrics": [
+        "REPLACES count vs variable-length distinct-pair count (52 = 52)",
+        "Passes to fixpoint (3)",
+        "Query-time savings per lookup"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/rules.py replaces / replaces_chain"
+        ],
+        "key_hyperparameters": [
+          "cycle pre-check (required before transitive rules)",
+          "a <> c self-exclusion",
+          "NOT (a)-[:REPLACES]->(c) absence guard",
+          "rule tags distinguishing direct vs chained derivation"
+        ],
+        "computational_complexity": "O(passes x path joins) once; O(1) per subsequent lookup (vs O(chain) per query)",
+        "pros": [
+          "Amortizes path computation for high-frequency questions",
+          "Fixpoint loop derives multi-hop links automatically",
+          "Simple equality check validates the closure"
+        ],
+        "cons": [
+          "Extra storage proportional to closure size (dense closures blow up)",
+          "Must re-run rules after every graph refresh (part of pipeline)",
+          "Only valid on acyclic relations"
+        ]
+      }
+    },
+    {
+      "index": 65,
+      "algorithm_name": "SKOS Ontology Import with n10s (concept hierarchies)",
+      "category": "Knowledge Representation",
+      "eli5": "Importing a small dictionary of 'this concept is a kind of that concept' statements so a search for 'patterns' also finds capture patterns, sequence patterns and their cousins.",
+      "purpose": "Import a SKOS concept scheme (Turtle) via n10s with handleVocabUris IGNORE, mapping skos:Concept to Resource/Class nodes and skos:broader to SCO relationships, then link existing Concept nodes by prefLabel via CLASSIFIED_AS.",
+      "input_dataset": "24 concepts described in SKOS with prefLabels and broader links (multiple parents allowed, e.g. capture pattern under both pattern and name binding).",
+      "usecase_scenarios": [
+        "70 triples loaded, terminationStatus OK, 24 concepts linked",
+        "Concept expansion: 'pattern' category covers 12 concepts reaching 19 chunks vs 1 chunk for the bare 'pattern' concept",
+        "Reruns merge on uri and change nothing"
+      ],
+      "outcome": "A queryable concept hierarchy that multiplies retrieval reach; the same reasoning expressible in plain Cypher with SCO*0.. paths.",
+      "benchmark_metrics": [
+        "Triples loaded (70)",
+        "Concepts linked (24)",
+        "Chunk reach expansion (1 -> 19)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "n10s (neosemantics)",
+          "n10s.graphconfig.init",
+          "n10s.skos.import.inline"
+        ],
+        "key_hyperparameters": [
+          "handleVocabUris: 'IGNORE' (keeps prefLabel readable)",
+          "inCatRel / subCatRel for inference procedure",
+          "Turtle format"
+        ],
+        "computational_complexity": "O(triples) import; hierarchy queries bounded by depth bound",
+        "pros": [
+          "Multiple parents expressible (impossible in a strict tree)",
+          "Standard W3C vocabulary reusable across projects",
+          "Readable property names despite RDF origins"
+        ],
+        "cons": [
+          "Requires graphconfig init before first use",
+          "Labels Resource/Class/_GraphConfig must join KNOWN_LABELS in the audit",
+          "Hierarchy quality depends on ontology authoring effort"
+        ]
+      }
+    },
+    {
+      "index": 66,
+      "algorithm_name": "n10s Category Inference (nodesInCategory)",
+      "category": "Knowledge Representation",
+      "eli5": "Asking the graph 'show me everything filed under this category or any of its sub-categories' — one call that walks the hierarchy for you.",
+      "purpose": "Expand a category to all nodes classified under it or any descendant class via n10s.inference.nodesInCategory with configured inCatRel and subCatRel relationships.",
+      "input_dataset": "Class hierarchy (SCO) and CLASSIFIED_AS links from Concept nodes.",
+      "usecase_scenarios": [
+        "Matching chunks mentioning any of 12 narrower pattern concepts",
+        "Equivalent plain-Cypher formulation (:Class)-[:SCO*0..]->(:Class {prefLabel: 'pattern'}) returning the same 12"
+      ],
+      "outcome": "Retrieval that finds the capture-pattern specification for a general question about patterns.",
+      "benchmark_metrics": [
+        "Concepts covered (12)",
+        "Chunks reached (19)",
+        "Agreement with plain Cypher expansion"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "n10s.inference.nodesInCategory"
+        ],
+        "key_hyperparameters": [
+          "inCatRel: 'CLASSIFIED_AS'",
+          "subCatRel: 'SCO'",
+          "root class selection"
+        ],
+        "computational_complexity": "O(subgraph under the category)",
+        "pros": [
+          "One procedure call replaces hand-written hierarchy walks",
+          "Results match plain Cypher, giving two interchangeable routes",
+          "Generalizes to any node-class relationship pair"
+        ],
+        "cons": [
+          "Depends on correctly configured relationship names",
+          "Deep hierarchies still bounded by traversal depth"
+        ]
+      }
+    },
+    {
+      "index": 67,
+      "algorithm_name": "SHACL Shape Validation with pySHACL",
+      "category": "Data Validation",
+      "eli5": "Writing a machine-readable checklist of cross-document rules ('every proposal has an author', 'every replaced proposal has a replacer') and running an automatic inspection.",
+      "purpose": "Validate multi-node constraints with W3C SHACL shapes (pySHACL over rdflib-built triples): min/max counts, datatypes, inverse paths for incoming links, sh:or alternatives, and human-readable sh:message per violation.",
+      "input_dataset": "PEPs exported to RDF (number, status, authors, supersedes, communities) — 4,100 triples; n10s export avoided because float-array embeddings break it.",
+      "usecase_scenarios": [
+        "PEPShape: exactly one number, at least one author (inversePath), at most one community",
+        "SupersededShape: status in allowed set OR at least one superseding PEP (sh:or)",
+        "Finding 4 violations: PEPs 6, 344, 367, 411 marked Superseded without a successor in official metadata"
+      ],
+      "outcome": "Cross-node rule violations with focus nodes and messages; the citation graph even suggests fixes (chunks of 344 mention PEP 3134, of 367 mention PEP 3135) for human confirmation.",
+      "benchmark_metrics": [
+        "conforms true/false",
+        "Violation count (4)",
+        "focus nodes and result messages"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pyshacl>=0.30",
+          "rdflib Graph/Namespace/Literal",
+          "sh:inversePath, sh:or, sh:message"
+        ],
+        "key_hyperparameters": [
+          "targetClass per shape",
+          "minCount/maxCount thresholds",
+          "sh:or branches for refined rules",
+          "custom export scope (only tested properties) to keep RDF small"
+        ],
+        "computational_complexity": "O(triples x constraints) validation; seconds for 4,100 triples",
+        "pros": [
+          "Expresses cross-node rules Pydantic node audits cannot",
+          "Standard language decoupled from the property-graph database",
+          "Messages make violations immediately readable"
+        ],
+        "cons": [
+          "Requires exporting property-graph data to RDF (n10s export breaks on vector properties)",
+          "Pure-Python validation is a separate pipeline step",
+          "Only validates the exported subset of properties"
+        ]
+      }
+    },
+    {
+      "index": 68,
+      "algorithm_name": "LLM Reply Claim Extraction and Graph Verification",
+      "category": "LLM Engineering",
+      "eli5": "Taking everything an AI just said, turning each checkable statement into a structured claim, and looking each one up in the graph to stamp it supported, contradicted or unknown.",
+      "purpose": "Extract typed claims (authored / supersedes with separate person and newer_pep fields) from a reply via structured output, then check each against the graph with EXISTS subqueries returning a verdict plus the recorded evidence.",
+      "input_dataset": "Any LLM reply, especially ungrounded ones (no retrieval context).",
+      "usecase_scenarios": [
+        "Ungrounded reply claiming 'PEP 572 was written by David Beazley' and 'PEP 241 superseded by PEP 526'",
+        "Both claims contradicted with evidence: authors [Tim Peters, Guido van Rossum, Chris Angelico]; superseder [314]",
+        "Grounded pattern-matching reply yielding 4 claims, all supported"
+      ],
+      "outcome": "Automatic separation of correct and invented facts; contradictions arrive with corrections attached; unknown verdicts for PEPs outside the graph.",
+      "benchmark_metrics": [
+        "supported / contradicted / unknown counts",
+        "Evidence completeness per verdict",
+        "Claim extraction reliability (typed fields vs free-form)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/verify.py",
+          "Pydantic Claim/Claims models",
+          "EXISTS { } Cypher checks"
+        ],
+        "key_hyperparameters": [
+          "claim kinds covered (authored, supersedes)",
+          "typed extraction fields (person, newer_pep) — free-form subject field returned 'net' for numbers",
+          "temperature 0"
+        ],
+        "computational_complexity": "One LLM extraction call + O(1) indexed checks per claim",
+        "pros": [
+          "Contradictions carry their correction in the evidence list",
+          "Typed fields dramatically improve extraction reliability",
+          "Plain Cypher checks are fast and extensible to new claim kinds"
+        ],
+        "cons": [
+          "Only claim kinds with recorded rules can be judged (invented __future__ details pass without verdict)",
+          "Unknown PEPs yield 'unknown' rather than a judgment",
+          "Extraction quality depends on the small model"
+        ]
+      }
+    },
+    {
+      "index": 69,
+      "algorithm_name": "Path-Based Explanation of Inferred Facts",
+      "category": "Explainability",
+      "eli5": "When asked 'why should I believe this derived fact?', showing the chain of real, checkable arrows it was built from, written as plain sentences.",
+      "purpose": "Justify inferred relationships by finding the shortestPath of extracted facts between two entities, rendering each step as an English sentence via a verb mapping, alongside the fact type and the rule that derived it.",
+      "input_dataset": "Two PEP numbers or author names; the EXPLAIN query with OPTIONAL inferred-fact match plus shortestPath over AUTHORED/SUPERSEDES.",
+      "usecase_scenarios": [
+        "explain 566 241 -> fact=REPLACES rule=replaces_chain because PEP 566 replaces PEP 345; PEP 345 replaces PEP 314; PEP 314 replaces PEP 241.",
+        "explain 'Tim Peters' 'Guido van Rossum' -> COLLABORATED_WITH via shared PEP 307",
+        "Completing verification: the contradicted PEP 241 claim gets its correction and a readable reason"
+      ],
+      "outcome": "Every verdict arrives with a human-checkable path of extracted facts; inferred facts unfold into their sources.",
+      "benchmark_metrics": [
+        "Path length and readability",
+        "Rule attribution correctness",
+        "Completeness of evidence for each explained fact"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/explain.py",
+          "shortestPath",
+          "VERBS dictionary reuse"
+        ],
+        "key_hyperparameters": [
+          "relationship whitelist (*..6 bound)",
+          "verb mapping for sentence rendering",
+          "node naming (PEP n vs author name)"
+        ],
+        "computational_complexity": "O(shortest-path search) bounded by depth 6",
+        "pros": [
+          "Turns derived facts into inspectable evidence chains",
+          "Same mechanism serves verification corrections",
+          "shortestPath returns one clear explanation"
+        ],
+        "cons": [
+          "Shortest path may omit additional supporting facts (peps property holds full totals)",
+          "Depth bound limits very long chains",
+          "Explanation quality depends on verb table coverage"
+        ]
+      }
+    },
+    {
+      "index": 70,
+      "algorithm_name": "LangGraph Tool-Wrapped Graph Access (narrow tools first)",
+      "category": "AI Agents",
+      "eli5": "Giving an AI assistant a small menu of well-described, pre-tested lookup buttons instead of the whole keyboard.",
+      "purpose": "Expose tested parameterized queries and the graph retriever as tools via @tool (type hints build the JSON schema, docstrings become descriptions), keeping tool descriptions as carefully written as the queries.",
+      "input_dataset": "pepgraph/queries.py functions and graph_context retriever.",
+      "usecase_scenarios": [
+        "Tools: pep_card, superseded_by, peps_by_author, search_peps",
+        "Docstring details like 'given the author's full name' steering correct usage",
+        "Missing PEP returning an error object instead of None for a clear model-facing message"
+      ],
+      "outcome": "The agent picks tools from descriptions alone and passes typed arguments (pep_card {'number': 572} as an integer).",
+      "benchmark_metrics": [
+        "Tool selection accuracy",
+        "Argument type correctness",
+        "Reply grounding (facts only from tool results)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "LangChain @tool",
+          "langchain-ollama ChatOllama",
+          "langgraph>=1.2"
+        ],
+        "key_hyperparameters": [
+          "tool boundary narrowness",
+          "docstring wording",
+          "error-return shape for missing entities",
+          "recursion_limit 12 to cap agent loops"
+        ],
+        "computational_complexity": "One model call per agent step plus tool execution cost",
+        "pros": [
+          "Narrow tools run queries we wrote and tested ourselves",
+          "Fixes to underlying queries reach every tool automatically",
+          "Clear descriptions are the model's only selection signal"
+        ],
+        "cons": [
+          "Fixed tools cannot answer unanticipated questions (needs guarded free-form Cypher)",
+          "Partial names (e.g. 'Barry') return nothing without a matching tool"
+        ]
+      }
+    },
+    {
+      "index": 71,
+      "algorithm_name": "LangGraph Agent Loop (StateGraph, MessagesState, ToolNode)",
+      "category": "AI Agents",
+      "eli5": "Wiring the assistant into a loop: think, maybe press a button, read what came back, think again — until it writes a final answer.",
+      "purpose": "Build an explicit agent graph: an agent node invoking the tool-bound model over the message state, conditional edges routing tool requests to a ToolNode, and a tools->agent edge closing the loop, with the schema embedded in the system prompt.",
+      "input_dataset": "User questions plus the tool set.",
+      "usecase_scenarios": [
+        "'Who wrote PEP 572, and what is its status?' — one pep_card call, grounded reply listing Chris Angelico, Tim Peters, Guido van Rossum",
+        "Most of the first 39s spent loading the model; later calls faster"
+      ],
+      "outcome": "An inspectable, modifiable agent loop where every step is explicit rather than hidden in a prebuilt agent.",
+      "benchmark_metrics": [
+        "Correct tool calls per question",
+        "Reply grounding",
+        "Steps used vs recursion_limit"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "langgraph StateGraph / MessagesState / ToolNode / tools_condition",
+          "bind_tools"
+        ],
+        "key_hyperparameters": [
+          "temperature 0",
+          "recursion_limit (12)",
+          "system prompt rules (never guess PEP numbers or authors; one tool at a time)",
+          "schema embedded via describe_schema()"
+        ],
+        "computational_complexity": "O(steps x model latency); CPU-bound on local models",
+        "pros": [
+          "Explicit graph shows every step and allows flow changes (planner later)",
+          "Tool schemas sent with every request",
+          "Loop cap prevents runaway agents"
+        ],
+        "cons": [
+          "Small models may skip lookups and guess despite instructions (structural fix: plan-and-execute)",
+          "Local 3B model latency on CPU",
+          "Requires catching recursion-limit errors"
+        ]
+      }
+    },
+    {
+      "index": 72,
+      "algorithm_name": "Layered Cypher Guard (allowlist + EXPLAIN + timeout + plan walk)",
+      "category": "Security",
+      "eli5": "A bouncer for database questions: checks the guest list of procedures, previews the query for writes or made-up labels, sets a five-second curfew, and even inspects the plan for whole-graph sweeps.",
+      "purpose": "Validate generated Cypher in layers before and during execution: procedure allowlist, EXPLAIN-based query-type check (only 'r' read-only), GQL status codes for unknown schema (01N50/01N51/01N52), unit_of_work timeout, and an execution-plan walk rejecting All-Scans and restricted labels.",
+      "input_dataset": "Arbitrary model-generated Cypher queries.",
+      "usecase_scenarios": [
+        "SET write rejected ('only read queries are allowed, got type w')",
+        "CALL apoc.load.json('file:///etc/passwd') rejected at the allowlist",
+        "Invented WRITTEN_BY rejected via Neo4j's own warning (no local name list needed)",
+        "MATCH (a)-[*]-(b) terminated at 5s (later rejected pre-run by the plan walk)",
+        "Restricted-label queries (AgentRun, Entity, HAS_STEP) and AllNodesScan both blocked"
+      ],
+      "outcome": "A model can write Cypher while the graph stays safe; every rejection returns a readable message the model uses to self-correct its next attempt.",
+      "benchmark_metrics": [
+        "Attack/mistake rejection coverage (guard_check.py, access_check.py)",
+        "Rejection reason readability",
+        "Timeout enforcement (5.0s)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/guard.py",
+          "EXPLAIN summary (query_type, gql_status_objects)",
+          "neo4j unit_of_work",
+          "recursive plan-children walk"
+        ],
+        "key_hyperparameters": [
+          "ALLOWED_PROCEDURES set (db.index.vector.queryNodes, db.index.fulltext.queryNodes)",
+          "UNKNOWN_SCHEMA status codes",
+          "timeout 5.0s",
+          "RESTRICTED label/relationship regex",
+          "row limit 25"
+        ],
+        "computational_complexity": "O(1) allowlist + one EXPLAIN per query + O(plan nodes) walk",
+        "pros": [
+          "Each layer targets one specific risk class",
+          "EXPLAIN classifies writes without executing them",
+          "Plan walk catches label-less scans string matching misses",
+          "Rejections double as self-correction feedback for the model"
+        ],
+        "cons": [
+          "Application-layer protection only (Community edition lacks DENY MATCH)",
+          "Sensitive data must remain in islands unlinked from public labels",
+          "Allowlist needs updating when legitimate procedures are added"
+        ]
+      }
+    },
+    {
+      "index": 73,
+      "algorithm_name": "MCP Server for Graph Tools (Model Context Protocol)",
+      "category": "AI Agents",
+      "eli5": "Publishing your lookup buttons on a standard wall socket so any assistant app — not just your own — can plug in and use them.",
+      "purpose": "Serve the same guarded tools to any MCP host via the official Python SDK: tools with typed schemas from hints and docstring descriptions, a schema resource, stdio transport by default (streamable HTTP for remote).",
+      "input_dataset": "The tool functions (pep_card, search_peps, run_cypher) and describe_schema.",
+      "usecase_scenarios": [
+        "Client listing tools: ['pep_card', 'search_peps', 'run_cypher']",
+        "Delete query over MCP rejected identically to the local guard",
+        "Smoke test in under 3 seconds with no LLM involved"
+      ],
+      "outcome": "Desktop assistants, IDEs and other teams' agents can query the PEP graph with the same protections as the in-house agent.",
+      "benchmark_metrics": [
+        "Tool listing correctness",
+        "Guard behavior parity over MCP",
+        "Round-trip latency (sub-3s without model)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "mcp>=2.3 SDK (MCPServer, @server.tool, @server.resource)",
+          "StdioServerParameters",
+          "Client"
+        ],
+        "key_hyperparameters": [
+          "transport (stdio default; streamable HTTP for remote)",
+          "resource URI (schema://pepgraph)",
+          "working directory and interpreter for host launch"
+        ],
+        "computational_complexity": "One subprocess + per-call tool execution",
+        "pros": [
+          "Same tools, same guard, any host",
+          "Type-hint-driven schemas, zero duplicate descriptions",
+          "Resource channel exposes the schema before hosts write Cypher"
+        ],
+        "cons": [
+          "Host must be configured to launch the server (command, script, cwd)",
+          "Stdio transport ties server lifetime to the host session"
+        ]
+      }
+    },
+    {
+      "index": 74,
+      "algorithm_name": "Graphiti Temporal Memory (structured triplets, invalidation)",
+      "category": "AI Agents",
+      "eli5": "A diary for your assistant: each fact is written as subject-verb-object with a validity period, and when a new fact contradicts an old one, the old page is stamped 'no longer true' instead of torn out.",
+      "purpose": "Store agent memory in Neo4j via Graphiti as temporal facts: EntityNodes joined by EntityEdges (RELATES_TO) with valid_at / invalid_at, using structured add_triplet() (not free-form add_episode) because small models copy example names from library prompts.",
+      "input_dataset": "User facts as (subject, relation, target, fact) tuples, e.g. changing preferences.",
+      "usecase_scenarios": [
+        "Three writes: maintains packaging tool; cares about PEP 621; now cares about PEP 484",
+        "Third write invalidates the second; recall shows both states ('invalid since 11:23:58' vs 'current')",
+        "The model recognizing the contradiction automatically"
+      ],
+      "outcome": "Persistent agent memory with history: 'user' mentions merged into one entity, outdated preferences retrievable but marked expired.",
+      "benchmark_metrics": [
+        "Entity merge correctness",
+        "Contradiction detection (invalid_at set)",
+        "Write latency (~50s each on CPU, mostly contradiction checking)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "graphiti-core>=0.30",
+          "OpenAIGenericClient/OpenAIEmbedder pointed at Ollama /v1",
+          "OpenAIRerankerClient"
+        ],
+        "key_hyperparameters": [
+          "group_id (agent_memory) isolating memory from other data",
+          "LLM/temperature 0, embedding all-minilm 384d",
+          "structured triplets vs add_episode",
+          "build_indices_and_constraints on first use"
+        ],
+        "computational_complexity": "One contradiction-check model call per write (~50s CPU); O(k) search per recall",
+        "pros": [
+          "Temporal invalidation preserves preference history instead of deleting it",
+          "group_id keeps Graphiti labels (Entity/Episodic) separate from domain labels",
+          "Local Ollama endpoint keeps memory data on-machine"
+        ],
+        "cons": [
+          "Graphiti reserves a Community label colliding with domain Community nodes (never run its community builder here)",
+          "Small models contaminate add_episode extraction with prompt examples (7B runs out of laptop memory)",
+          "Community edition offers only one database, so full isolation needs Enterprise or a separate instance"
+        ]
+      }
+    },
+    {
+      "index": 75,
+      "algorithm_name": "Plan-and-Execute Agent Graph (anti-guessing structure)",
+      "category": "AI Agents",
+      "eli5": "Stopping the assistant from guessing by splitting work in two: first write down every lookup step as a to-do list, then do each step seeing only the results of the steps before it.",
+      "purpose": "Remove hallucinated lookups structurally: a planner node decomposes the question into minimal English steps (structured output), an execute node handles one step at a time seeing only the question, earlier results and the current step, and a respond node composes the reply from all results.",
+      "input_dataset": "Multi-step questions like 'Which other PEPs did the first author of PEP 572 write?'.",
+      "usecase_scenarios": [
+        "Simple agent guessing Guido van Rossum as first author (real: Chris Angelico) and building on the guess",
+        "Planner producing: 1) find first author of PEP 572 (pep_card ok 5.3s), 2) use that author's name (peps_by_author Chris Angelico ok 6.2s)",
+        "Worker instructed: 'Take names and numbers from earlier results, never from memory.'"
+      ],
+      "outcome": "Correct multi-hop answers with names sourced from tool results; every step traced with tool, args, status (ok/empty/failed) and duration.",
+      "benchmark_metrics": [
+        "Guess elimination on multi-hop questions",
+        "Steps executed vs planned",
+        "Step status distribution"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "langgraph StateGraph with PlanState TypedDict",
+          "ChatOllama structured plan",
+          "BY_NAME tool registry"
+        ],
+        "key_hyperparameters": [
+          "planner prompt (smallest list of steps; never assume a lookupable fact)",
+          "worker context window (question + earlier results + current step only)",
+          "trace entry fields",
+          "more_steps conditional edge"
+        ],
+        "computational_complexity": "O(steps x (planner or worker) model calls); one planner call plus one worker call per step",
+        "pros": [
+          "Structural fix where prompt instructions failed",
+          "Trace entries cost nothing and feed analysis",
+          "respond reuses the citation-grounded generate()"
+        ],
+        "cons": [
+          "Planner can over-decompose (5 steps where one search would do)",
+          "Worker occasionally calls no tool (status empty)",
+          "More model calls per question than a simple loop"
+        ]
+      }
+    },
+    {
+      "index": 76,
+      "algorithm_name": "Agent Trace Storage and Queryable Analytics",
+      "category": "Observability",
+      "eli5": "Saving every step of every assistant conversation as graph bubbles, then asking the graph plain questions like 'which button keeps failing?'",
+      "purpose": "Persist each agent run as an AgentRun node and each step as an AgentStep node linked by ordered HAS_STEP relationships (step, tool, args, status, seconds), then analyze with ordinary Cypher: per-tool call totals, average durations, status distributions and failed-step listings.",
+      "input_dataset": "Trace entries from plan-and-execute runs (5 questions, 11 steps).",
+      "usecase_scenarios": [
+        "Tool report: pep_card 4 calls all ok; peps_by_author 2 calls (ok, empty); run_cypher 2 (ok, failed)",
+        "Problem list: rejected Cypher on PEP 684, a no-tool step, and the empty 'Barry' lookup",
+        "Discovering run_cypher reading the deprecated topic string property (47) instead of HAS_TOPIC relationships (49)"
+      ],
+      "outcome": "Weak tools and wrong replies surfaced through a few lines of Cypher; exact stored arguments reveal precisely what the agent read.",
+      "benchmark_metrics": [
+        "Calls per tool with avg seconds and statuses",
+        "Failed/empty step listing with owning questions",
+        "Answer correctness vs stored args"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/tracing.py save_trace",
+          "AgentRun/AgentStep nodes",
+          "HAS_STEP order property"
+        ],
+        "key_hyperparameters": [
+          "status vocabulary (ok / empty / failed)",
+          "order property on HAS_STEP",
+          "args JSON capture (truncated 1500 chars in results)"
+        ],
+        "computational_complexity": "O(steps) writes; O(steps) per analytic query",
+        "pros": [
+          "Numbers instead of impressions for tool quality",
+          "Stored args pinpoint which part of the graph an agent actually read",
+          "Reuses the graph as its own observability store"
+        ],
+        "cons": [
+          "AgentRun holds user questions — must join the restricted-label guard list",
+          "Trace volume grows with agent usage (needs retention policy)"
+        ]
+      }
+    },
+    {
+      "index": 77,
+      "algorithm_name": "Incremental Refresh Pipeline (git pull -> audit, fail-fast)",
+      "category": "MLOps / Data Operations",
+      "eli5": "A nightly conveyor belt: pull the newest documents, update only what changed through every processing stage in the right order, and stop the whole belt if any stage breaks.",
+      "purpose": "Orchestrate idempotent steps in dependency order — git pull (ff-only), ingest changed files, sync headers, link mentions, embed new chunks, derive CITES, run rules, load history, audit — with check=True so any failure stops later steps and stale data never propagates.",
+      "input_dataset": "A week of upstream PEP repository commits (8 commits touching 6 PEPs, incl. PEP 755 withdrawal).",
+      "usecase_scenarios": [
+        "Applying the week in ~35s: 187 fresh chunks + embeddings, 14,904 chunks untouched (full rebuild would take ~15 min of embedding alone)",
+        "sync_headers reporting 'PEP 755 Draft -> Withdrawn'",
+        "derive_cites removing 1,584 and recreating 1,584 (removed mentions remove citations)"
+      ],
+      "outcome": "Nightly unattended refresh keeping the graph current at a fraction of full rebuild cost.",
+      "benchmark_metrics": [
+        "Per-step duration (mention linking 15.3s longest)",
+        "Changed-file counts",
+        "Final audit passed"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/refresh.py",
+          "subprocess.run(check=True)",
+          "per-step stdout capture"
+        ],
+        "key_hyperparameters": [
+          "step order (mentions before citations, embeddings before search)",
+          "git pull --ff-only --quiet",
+          "fail-fast check=True",
+          "nightly schedule"
+        ],
+        "computational_complexity": "O(changed data) per step; O(files) hashing for unchanged",
+        "pros": [
+          "Every step already idempotent, so one script suffices",
+          "Ordering respects data dependencies (new chunks get mentions and embeddings)",
+          "Fail-fast prevents stale data reaching later stages"
+        ],
+        "cons": [
+          "Mention linking rescans every chunk (pass only changed PEP numbers for busier corpora)",
+          "Requires every step to keep its rerun-safety guarantee"
+        ]
+      }
+    },
+    {
+      "index": 78,
+      "algorithm_name": "Status Header Synchronization with Schema Guard",
+      "category": "MLOps / Data Operations",
+      "eli5": "Updating each document's current title and status from the newest files — but only if the new value is on the official allowed list, so joke headers can't sneak in.",
+      "purpose": "Sync node status/title from file headers with a WHERE clause touching only differing values, filtering statuses through the Pydantic Literal set so nonstandard values (April Fool!) are skipped and the metadata value kept.",
+      "input_dataset": "Current headers of all 744 PEP files (743 carry valid statuses).",
+      "usecase_scenarios": [
+        "First run flagging PEP 401's 'April Fool!' status; filter now skips it",
+        "Returning old and new status per change for the refresh report"
+      ],
+      "outcome": "Headers current with schema violations excluded by design; a schema rule protecting against our own scripts.",
+      "benchmark_metrics": [
+        "headers read vs changed counts",
+        "Skipped nonstandard statuses",
+        "Change list with old -> new values"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/sync_headers.py",
+          "typing.get_args(Status)"
+        ],
+        "key_hyperparameters": [
+          "status whitelist from the schema Literal",
+          "change detection WHERE clause",
+          "returned old/new columns"
+        ],
+        "computational_complexity": "O(files) parse + O(changed) update",
+        "pros": [
+          "Schema filter prevents junk statuses entering the graph",
+          "Only differing rows written",
+          "Report shows exactly what changed"
+        ],
+        "cons": [
+          "Filtered PEPs keep stale status (documented exception)",
+          "Depends on header format stability"
+        ]
+      }
+    },
+    {
+      "index": 79,
+      "algorithm_name": "Time-Bound Facts from Git History (StatusPeriod modeling)",
+      "category": "Temporal Data Modeling",
+      "eli5": "Rebuilding every proposal's life story from the archive of edits: when it became a draft, when it was accepted, when it was finalized — each chapter with a start and end date.",
+      "purpose": "Derive full status histories from git log -p with -G^Status: filtering, --unified=0 diffs, --no-renames (renumbered PEPs keep history), commit dates (author dates can misorder reverts) and fullmatch path filtering (template files excluded), stored as StatusPeriod nodes with valid_from/valid_to.",
+      "input_dataset": "The peps repository history since 2000.",
+      "usecase_scenarios": [
+        "1,816 periods loaded in ~6s; all 745 PEPs have at least one",
+        "'Which PEPs were provisional in early 2019?' — PEPs 484, 517, 518 all provisional since 2018-07-08 (when PEP 1 introduced the status)",
+        "PEP 484 staying provisional until 2022-03-04",
+        "Retired statuses (Incomplete, Replaced) preserved as plain strings"
+      ],
+      "outcome": "Point-in-time queries answered with a single date-window condition; plain status properties could never reveal such timelines.",
+      "benchmark_metrics": [
+        "Periods derived (1,816)",
+        "Point-in-time query correctness",
+        "Renamed-file history continuity"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/history.py",
+          "git log -p --unified=0 -G^Status: --reverse --no-renames",
+          "HAS_PERIOD relationships"
+        ],
+        "key_hyperparameters": [
+          "-G^Status: commit filter",
+          "commit dates (--date=short) vs author dates",
+          "--no-renames",
+          "fullmatch path regex excluding templates",
+          "valid_to = next period's start (native Cypher dates)"
+        ],
+        "computational_complexity": "O(history lines) parse; O(periods) load",
+        "pros": [
+          "Uniform condition (started before date, open or ends after) for any time-bound fact",
+          "Reuses the same idea as Graphiti's valid_at/invalid_at",
+          "Range index on valid_from keeps queries fast as history grows"
+        ],
+        "cons": [
+          "Three real mistakes in the first version (renames, dates, template files) — details matter",
+          "History quality bounded by commit hygiene of the source repo",
+          "StatusPeriod typed as plain string to allow retired values (weaker validation)"
+        ]
+      }
+    },
+    {
+      "index": 80,
+      "algorithm_name": "GraphRAG Reply Evaluation Suite (recall/correct/cited/grounded)",
+      "category": "Evaluation",
+      "eli5": "A tiny repeatable exam for your answer-machine: six questions with known answers, graded on whether the right document was fetched, the answer was right, sources were cited, and no source was invented.",
+      "purpose": "Track reply quality as numbers after every change: context recall (expected PEP present in context), correctness (expected substring in reply), cited (any bracketed id), grounded (every cited id exists in the context), appended as JSONL runs for week-over-week comparison.",
+      "input_dataset": "data/eval.json: 6 questions with expected PEP and expect substring (PEP 755 case expects 'polic' from the real withdrawal notice, not 'withdr' which any question echo contains).",
+      "usecase_scenarios": [
+        "First run: recall 5, correct 4, cited 5, grounded 5 — PEP 755 recall failed (withdrawal sections of other PEPs matched the wording)",
+        "named_ids retriever fix: recall 6, correct 5 — proving the named-PEP gap closed"
+      ],
+      "outcome": "Quality tracked per run; metric drops point straight at the step to inspect; not a single cited id missing from context in either run.",
+      "benchmark_metrics": [
+        "recall (5 -> 6)",
+        "correct (4 -> 5)",
+        "cited (5)",
+        "grounded (5)",
+        "seconds per run (~210-220)"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "scripts/evaluate.py",
+          "data/eval_runs.jsonl append log",
+          "regex citation extraction"
+        ],
+        "key_hyperparameters": [
+          "expected-string choice (must not appear in question echo)",
+          "case list size (6 keeps runs repeatable)",
+          "citation id patterns (pep-\\d{4}-\\d{4} or F\\d+)",
+          "named_ids k (2) for single-PEP questions"
+        ],
+        "computational_complexity": "One retrieval + one generation per case (~3.5 min per run on CPU)",
+        "pros": [
+          "Four orthogonal metrics separate retrieval failures from generation failures",
+          "JSONL log enables trend analysis over weeks",
+          "Grounded metric catches invented sources explicitly"
+        ],
+        "cons": [
+          "Substring checks are rough; small model may name PEP 622 despite a PEP 572 fact in context",
+          "Small case count limits statistical power",
+          "Expect strings need careful curation"
+        ]
+      }
+    },
+    {
+      "index": 81,
+      "algorithm_name": "Query Tuning by UNION Rewrite (index-usable branches)",
+      "category": "Performance Optimization",
+      "eli5": "Splitting a 'PEP-or-person' lookup into two separate mini-lookups so each half can use its own fast index instead of checking every bubble one by one.",
+      "purpose": "Rewrite OR-across-labels lookups and property conversions (toString(number)) into CALL { ... UNION ... } branches with per-label index seeks and toInteger($param) conversion of the parameter instead of the indexed property.",
+      "input_dataset": "Lookups that must accept a PEP number or an author name (explain.py endpoints).",
+      "usecase_scenarios": [
+        "Original: UnionNodeByLabelsScan over 1,118 nodes, 4,101 DB hits",
+        "Rewritten: two NodeUniqueIndexSeek operators, 4 DB hits (about 1,000x fewer)",
+        "toInteger('Tim Peters') returning null so the wrong branch simply finds nothing"
+      ],
+      "outcome": "Identical script output for every pair tried, at a thousand-fold reduction in database work.",
+      "benchmark_metrics": [
+        "Total database accesses (4,101 -> 4)",
+        "Operator types (scan -> index seeks)",
+        "Result equivalence"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "CALL () { ... UNION ... } subqueries",
+          "NodeUniqueIndexSeek"
+        ],
+        "key_hyperparameters": [
+          "one branch per label",
+          "convert the parameter, never the indexed property",
+          "null-tolerant conversions (toInteger)"
+        ],
+        "computational_complexity": "O(log N) per index seek replacing O(N) scans",
+        "pros": [
+          "Dramatic hit reduction with zero behavior change",
+          "Same pattern generalizes to any multi-label lookup",
+          "Profile proves the win directly"
+        ],
+        "cons": [
+          "More verbose queries",
+          "Requires matching indexes per label to pay off"
+        ]
+      }
+    },
+    {
+      "index": 82,
+      "algorithm_name": "Application-Layer Access Control (plan-walk label restriction)",
+      "category": "Security",
+      "eli5": "Since the free database edition can't hide certain bubbles from certain users, the bouncer learns to inspect query plans and reject anything that could ever touch the private bubbles.",
+      "purpose": "Compensate for Community edition's lack of DENY MATCH by extending the Cypher guard with an execution-plan walk: reject operators whose Details mention restricted labels/relationships (regex) and any All-scan operator, since sensitive islands are unreachable from public labels.",
+      "input_dataset": "Queries aiming at AgentRun/AgentStep/Entity/Episodic/HAS_STEP/RELATES_TO or full-graph scans.",
+      "usecase_scenarios": [
+        "MATCH (r:AgentRun) rejected: 'AgentRun holds restricted data'",
+        "Label-less probe (n.question IS NOT NULL) rejected: 'AllNodesScan scans the whole graph'",
+        "()-[:HAS_STEP]->(s) and directed-all-relationship scans both rejected",
+        "Runaway unbounded path query now rejected pre-run instead of after a 5s timeout"
+      ],
+      "outcome": "Every route to agent traces and memory blocked at the application layer; full-scan rejection doubles as a performance guard.",
+      "benchmark_metrics": [
+        "Rejection coverage across probe query set",
+        "False-positive rate on legitimate queries",
+        "Audit flagging any new sensitive-to-public relationship"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "pepgraph/guard.py operators() plan walk",
+          "restricted-label regex",
+          "separate agent user credentials"
+        ],
+        "key_hyperparameters": [
+          "RESTRICTED pattern (labels + relationship types)",
+          "operator-name All+Scan detection",
+          "island invariant (no links between sensitive and public data)",
+          "dedicated agent DB user for log separation"
+        ],
+        "computational_complexity": "O(plan operator nodes) per query",
+        "pros": [
+          "Catches label-less scans that string matching cannot",
+          "Also improves performance by pre-rejecting runaway scans",
+          "Every agent and MCP host already routes through the guard"
+        ],
+        "cons": [
+          "Depends on the island invariant holding (audit must flag cross-links)",
+          "Weaker than database-level RBAC (Enterprise DENY MATCH) or a separate database",
+          "Regex list needs maintenance as sensitive labels evolve"
+        ]
+      }
+    },
+    {
+      "index": 83,
+      "algorithm_name": "Offline Database Dump, Restore, and Identity Verification",
+      "category": "MLOps / Data Operations",
+      "eli5": "Photocopying the whole graph to a safe file while the database sleeps, then proving the photocopy works by restoring it and checking every count matches perfectly.",
+      "purpose": "Protect accumulated work (embeddings, communities, rules) with neo4j-admin database dump of the stopped store via a temporary container, and verify restores with apoc.meta.stats() label/relationship snapshots plus offline-index checks and a before/after diff.",
+      "input_dataset": "The full Neo4j store (150 files, 877.1 MiB read -> 295 MiB compressed dump).",
+      "usecase_scenarios": [
+        "Stop, dump, start cycle in under a minute (38s dump)",
+        "Restore load in ~2s; stats-before.json vs stats-after.json identical (16 labels, 43,295 relationships, no offline indexes)",
+        "Vector search returning PEP 684 with the same 0.732 score after restore"
+      ],
+      "outcome": "Verified recovery: any mistake costs only the ~2 minutes needed to load the last dump; the dump also migrates the graph to new machines.",
+      "benchmark_metrics": [
+        "Dump size ratio (877 MiB -> 295 MiB)",
+        "Diff of label/relationship snapshots (IDENTICAL)",
+        "Post-restore search scores and audit pass"
+      ],
+      "metadata": {
+        "frameworks_classes": [
+          "neo4j-admin database dump/load",
+          "docker run temp container with mounted volumes",
+          "apoc.meta.stats()",
+          "SHOW INDEXES state check"
+        ],
+        "key_hyperparameters": [
+          "--to-path / --from-path",
+          "--overwrite-destination=true on load",
+          "stats snapshot fields (labels, relCount, offline indexes)"
+        ],
+        "computational_complexity": "O(store size) dump (38s) and load (2s) at this scale",
+        "pros": [
+          "One compressed file protects months of computed data",
+          "Verification is quantitative, not assumed (diff + search score + audit)",
+          "GDS projections and trained models excluded by design (documented: recreate after restart)"
+        ],
+        "cons": [
+          "Offline only on Community edition (database must stop)",
+          "Dump excludes .env, data folder (git clone, eval log) and Ollama models — a complete backup needs those too",
+          "In-memory GDS state (projections, link models) must be rebuilt after restore"
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "source": "Programming Knowledge Graphs with Python (Ryein Twardo, GitforGits, 2026) — uploaded text analysis",
+    "total_entries": 83,
+    "categories": [
+      "AI Agents",
+      "Data Cleaning",
+      "Data Governance",
+      "Data Ingestion",
+      "Data Validation",
+      "Database Administration",
+      "Document Processing",
+      "Evaluation",
+      "Explainability",
+      "Graph Algorithms",
+      "Graph Data Modeling",
+      "GraphRAG",
+      "Information Extraction",
+      "Information Retrieval",
+      "Knowledge Representation",
+      "LLM Engineering",
+      "MLOps / Data Operations",
+      "Machine Learning",
+      "Model Selection",
+      "Observability",
+      "Performance Optimization",
+      "Query Languages",
+      "Retrieval-Augmented Generation",
+      "Security",
+      "Temporal Data Modeling",
+      "Vector Search"
+    ],
+    "indexing": "Sequential 1..N following book order (Chapters 1-11)",
+    "generated_at": "2026-12-03",
+    "schema": "Each entry: index, algorithm_name, category, eli5, purpose, input_dataset, usecase_scenarios[], outcome, benchmark_metrics[], metadata{frameworks_classes[], key_hyperparameters[], computational_complexity, pros[], cons[]}"
+  }
+}
