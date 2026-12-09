@@ -1,0 +1,7 @@
+{
+  "int logits": "NotImplementedError: \"log_sigmoid_cpu\" not implemented for 'Long'",
+  "int targets": "RuntimeError: result type Float can't be cast to the desired output type Long",
+  "lab guard": "TypeError: targets must be a floating tensor (float32/float64), got torch.int64; raw torch on this build raises RuntimeError for integer targets",
+  "loss(sigmoid(z))": "0.740332",
+  "loss(z)": "1.802859"
+}

@@ -1,0 +1,11 @@
+# Requirements for the LLM-pipeline PyTorch learning modules.
+# CPU-only torch is sufficient (all modules run on CPU in < 60 s each).
+#
+# Install CPU torch:
+#   pip3 install torch --index-url https://download.pytorch.org/whl/cpu
+# Then:
+#   pip3 install -r requirements.txt
+
+torch>=2.0
+numpy>=1.24
+matplotlib>=3.7

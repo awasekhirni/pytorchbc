@@ -1,0 +1,18 @@
+# Required packages for the PyTorch Stage 1 & 2 learning modules.
+# Python >= 3.10 (validated on 3.12).
+#
+# torch is mandatory: all 90 technical cards are PyTorch API cards.
+# torchvision for the image-transform / pretrained-model cards (73, 81),
+# tensorboard for the SummaryWriter card (87), numpy is used by many
+# modules, matplotlib by all figure-drawing files, pandas only by card
+# 02's Exercise 3 (DataFrame -> tensor bridge).
+torch>=2.0
+torchvision>=0.15
+tensorboard>=2.11
+numpy>=1.24
+matplotlib>=3.5
+pandas>=2.0
+
+# --- verification tooling (tests + self-validation harness) ---
+pytest>=7.0
+pillow>=9.0

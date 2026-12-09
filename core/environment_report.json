@@ -1,0 +1,10 @@
+{
+  "compute_capability": null,
+  "cuda_available": false,
+  "cuda_device_count": 0,
+  "cuda_runtime": "None (CPU-only build)",
+  "gpu_name": null,
+  "mps_available": false,
+  "python_version": "3.12.16",
+  "torch_version": "2.15.0+cpu"
+}
